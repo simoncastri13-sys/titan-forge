@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0B121D">
+  <title>Titan Home Gym</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ TOP CHROME ============ -->
+  <div class="top-chrome">
+    <header id="top-bar">
+      <div class="top-bar-left">
+        <span id="session-badge" class="session-badge">Listo</span>
+        <span id="wake-lock-indicator" class="wake-lock-indicator" title="Pantalla activa">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        </span>
+      </div>
+      <div class="top-bar-right">
+        <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="Activar o silenciar sonido">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path class="sound-wave" d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path class="sound-wave" d="M19 5a10 10 0 0 1 0 14"/>
+            <line class="sound-mute-line" x1="16" y1="9" x2="22" y2="15"/>
+            <line class="sound-mute-line" x1="22" y1="9" x2="16" y2="15"/>
+          </svg>
+        </button>
+        <button id="btn-emergency-express" class="btn-emergency" type="button">⚡ Salvar Sesión (20m)</button>
+      </div>
+    </header>
+    <div id="session-progress-bar" class="session-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="session-progress-fill" class="session-progress-fill"></div>
+    </div>
+  </div>
+
+  <main id="app-main">
+
+    <!-- ============ 1. IDLE ============ -->
+    <section id="screen-idle" class="screen active" aria-label="Inicio">
+      <div class="screen-body">
+        <article class="card card-zero-guilt">
+          <p class="eyebrow">Próxima sesión</p>
+          <h1 id="idle-next-workout-title" class="card-title">Cargando…</h1>
+          <p id="idle-next-workout-subtitle" class="card-subtitle">Sin culpa. Sin excusas. Solo el siguiente paso.</p>
+          <div class="chip-row">
+            <span id="idle-streak-badge" class="chip chip-streak">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2s5 4.5 5 9.5a5 5 0 0 1-10 0c0-1.7.7-3 1.5-4 .3 1.2 1 2 2 2 0-3 .5-5 1.5-7.5z"/></svg>
+              <span>Racha 0</span>
+            </span>
+            <span class="chip chip-coupon">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M13 6v12" stroke-dasharray="2 2"/></svg>
+              <span>Cupones: <strong id="idle-coupons-count">0</strong></span>
+            </span>
+          </div>
+        </article>
+
+        <div id="workout-selector" class="workout-selector" role="tablist" aria-label="Seleccionar rutina">
+          <button class="workout-tab active" type="button" role="tab" data-workout="A">Rutina A</button>
+          <button class="workout-tab" type="button" role="tab" data-workout="B">Rutina B</button>
+          <button class="workout-tab" type="button" role="tab" data-workout="C">Rutina C</button>
+        </div>
+
+        <section class="card">
+          <h2 class="section-title">Vista previa</h2>
+          <ul id="idle-exercise-list" class="exercise-preview-list"></ul>
+        </section>
+
+        <div class="tool-row">
+          <button id="btn-open-plate-calc" class="tool-btn" type="button">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="3" height="6" rx="1"/><rect x="5" y="6" width="3" height="12" rx="1"/><path d="M8 12h8"/><rect x="16" y="6" width="3" height="12" rx="1"/><rect x="19" y="9" width="3" height="6" rx="1"/></svg>
+            <span>Discos</span>
+          </button>
+          <button id="btn-open-catalog" class="tool-btn" type="button">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
+            <span>Catálogo</span>
+          </button>
+          <button id="btn-open-data" class="tool-btn" type="button">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+            <span>Datos</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="thumb-zone">
+        <button id="btn-start-workout" class="btn btn-primary btn-xl" type="button">🔥 Iniciar Sesión (~60 min)</button>
+        <button id="btn-start-express" class="btn btn-secondary btn-lg" type="button">⚡ Salvar la Sesión (Modo Express 20 min)</button>
+      </div>
+    </section>
+
+    <!-- ============ 2. WARMUP ============ -->
+    <section id="screen-warmup" class="screen" aria-label="Calentamiento">
+      <div class="screen-body">
+        <span id="warmup-step-badge" class="step-badge">Calentamiento 1/1</span>
+        <h2 id="warmup-title" class="screen-title">Calentamiento</h2>
+        <span id="warmup-equipment" class="pill pill-equipment">Peso corporal</span>
+        <article class="card">
+          <p class="eyebrow">Prescripción</p>
+          <p id="warmup-prescription" class="prescription">—</p>
+          <p class="eyebrow">Claves técnicas</p>
+          <ul id="warmup-cues-list" class="cues-list"></ul>
+        </article>
+        <div class="timer-card">
+          <span id="warmup-timer-display" class="big-timer tabular">00:00</span>
+        </div>
+      </div>
+      <div class="thumb-zone">
+        <button id="btn-warmup-timer-toggle" class="btn btn-secondary btn-lg" type="button">▶ Iniciar cronómetro</button>
+        <div class="btn-row">
+          <button id="btn-warmup-prev" class="btn btn-ghost btn-lg" type="button" aria-label="Anterior">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Anterior</span>
+          </button>
+          <button id="btn-warmup-next" class="btn btn-ghost btn-lg" type="button" aria-label="Siguiente">
+            <span>Siguiente</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+        <button id="btn-warmup-complete" class="btn btn-primary btn-xl" type="button">✓ Calentamiento listo</button>
+      </div>
+    </section>
+
+    <!-- ============ 3. ACTIVE SET ============ -->
+    <section id="screen-active-set" class="screen" aria-label="Serie activa">
+      <div class="screen-body">
+        <div class="set-header">
+          <span id="active-exercise-index" class="step-badge">Ejercicio 1/1</span>
+          <span id="active-set-badge" class="step-badge step-badge-go">Serie 1/3</span>
+          <span id="active-muscle-tag" class="pill pill-muscle">—</span>
+        </div>
+
+        <article class="card card-biomech">
+          <h2 id="active-exercise-name" class="exercise-name">Ejercicio</h2>
+          <div class="chip-row">
+            <span id="active-equipment-pill" class="pill pill-equipment">—</span>
+            <span id="active-plate-hint" class="pill pill-plate">—</span>
+            <span id="active-tempo-badge" class="pill pill-tempo">Tempo 3-1-1</span>
+          </div>
+          <div id="active-visual-guide" class="visual-guide" aria-label="Guía visual del ejercicio"></div>
+          <p class="eyebrow">Claves</p>
+          <ul id="active-cues-list" class="cues-list"></ul>
+          <div class="mistake-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <p id="active-mistake-text">—</p>
+          </div>
+          <button id="btn-swap-exercise" class="btn btn-ghost btn-sm" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            <span>Cambiar ejercicio</span>
+          </button>
+        </article>
+
+        <div class="elapsed-card">
+          <span class="eyebrow">Tiempo en serie</span>
+          <span id="active-set-elapsed" class="elapsed-time tabular">00:00</span>
+        </div>
+
+        <div id="active-coupon-bar" class="coupon-bar" hidden>
+          <span id="active-coupon-text" class="coupon-text">Tienes un cupón disponible</span>
+          <button id="btn-use-coupon" class="btn btn-secondary btn-sm" type="button">Usar cupón</button>
+        </div>
+      </div>
+
+      <div class="thumb-zone thumb-logger">
+        <div class="stepper-row">
+          <div class="stepper" aria-label="Carga">
+            <span class="stepper-label">Carga (kg)</span>
+            <div class="stepper-controls">
+              <button id="btn-weight-minus" class="stepper-btn" type="button" aria-label="Reducir carga">−</button>
+              <span id="active-weight-value" class="stepper-value tabular">0</span>
+              <button id="btn-weight-plus" class="stepper-btn" type="button" aria-label="Aumentar carga">+</button>
+            </div>
+          </div>
+          <div class="stepper" aria-label="Repeticiones">
+            <span class="stepper-label">Reps</span>
+            <div class="stepper-controls">
+              <button id="btn-reps-minus" class="stepper-btn" type="button" aria-label="Reducir repeticiones">−</button>
+              <span id="active-reps-value" class="stepper-value tabular">0</span>
+              <button id="btn-reps-plus" class="stepper-btn" type="button" aria-label="Aumentar repeticiones">+</button>
+            </div>
+          </div>
+        </div>
+        <div id="rpe-selector" class="rpe-selector" role="group" aria-label="Esfuerzo percibido">
+          <button class="rpe-btn rpe-easy" type="button" data-rpe="easy">😌 Fácil</button>
+          <button class="rpe-btn rpe-on-point active" type="button" data-rpe="on_point">🎯 En punto</button>
+          <button class="rpe-btn rpe-limit" type="button" data-rpe="limit">🔥 Al límite</button>
+        </div>
+        <button id="btn-confirm-set" class="btn btn-primary btn-giant" type="button">✓ Confirmar Serie</button>
+      </div>
+    </section>
+
+    <!-- ============ 4. REST ============ -->
+    <section id="screen-rest" class="screen" aria-label="Descanso">
+      <div class="screen-body screen-body-center">
+        <div class="rest-ring-wrap">
+          <svg id="rest-svg-ring" viewBox="0 0 260 260" aria-hidden="true">
+            <circle id="rest-ring-track" cx="130" cy="130" r="110" />
+            <circle id="rest-ring-progress" cx="130" cy="130" r="110" stroke-dasharray="691.15" stroke-dashoffset="0" />
+          </svg>
+          <div class="rest-center">
+            <span id="rest-time-remaining" class="rest-time tabular">00:00</span>
+            <span id="rest-status-label" class="rest-label">Descansa</span>
+          </div>
+        </div>
+
+        <article class="card card-next">
+          <p class="eyebrow">Siguiente</p>
+          <h3 id="rest-next-title" class="next-title">—</h3>
+          <p id="rest-next-load" class="next-load tabular">—</p>
+          <p id="rest-progression-alert" class="progression-alert" hidden></p>
+        </article>
+      </div>
+      <div class="thumb-zone">
+        <div class="btn-row">
+          <button id="btn-rest-minus-15" class="btn btn-ghost btn-lg" type="button">−15s</button>
+          <button id="btn-rest-plus-15" class="btn btn-ghost btn-lg" type="button">+15s</button>
+        </div>
+        <button id="btn-rest-skip" class="btn btn-primary btn-xl" type="button">Saltar descanso ›</button>
+      </div>
+    </section>
+
+    <!-- ============ 5. COOLDOWN ============ -->
+    <section id="screen-cooldown" class="screen" aria-label="Enfriamiento">
+      <div class="screen-body">
+        <span id="cooldown-step-badge" class="step-badge">Enfriamiento</span>
+        <h2 id="cooldown-title" class="screen-title">Vuelta a la calma</h2>
+        <p id="cooldown-subtitle" class="card-subtitle">Baja pulsaciones y estira.</p>
+        <article class="card">
+          <ul id="cooldown-checklist" class="checklist"></ul>
+        </article>
+        <div class="timer-card">
+          <span id="cooldown-timer-display" class="big-timer tabular">00:00</span>
+        </div>
+      </div>
+      <div class="thumb-zone">
+        <button id="btn-cooldown-timer-toggle" class="btn btn-secondary btn-lg" type="button">▶ Iniciar cronómetro</button>
+        <button id="btn-finish-cooldown" class="btn btn-primary btn-xl" type="button">✓ Terminar sesión</button>
+      </div>
+    </section>
+
+    <!-- ============ 6. SUMMARY ============ -->
+    <section id="screen-summary" class="screen" aria-label="Resumen">
+      <div class="screen-body">
+        <span id="summary-mode-badge" class="step-badge step-badge-go">Sesión completa</span>
+        <h2 id="summary-title" class="screen-title">¡Sesión completada!</h2>
+        <p id="summary-subtitle" class="card-subtitle">Buen trabajo.</p>
+
+        <div class="metrics-grid">
+          <div class="metric">
+            <span class="metric-label">Tonelaje</span>
+            <span class="metric-value tabular"><span id="summary-tonnage">0</span> <small>kg</small></span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Duración</span>
+            <span id="summary-duration" class="metric-value tabular">0 min</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Series</span>
+            <span id="summary-sets-completed" class="metric-value tabular">0</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Distancia</span>
+            <span id="summary-distance" class="metric-value tabular">0 km</span>
+          </div>
+        </div>
+
+        <section class="card">
+          <h3 class="section-title">Progresiones</h3>
+          <ul id="summary-progressions-list" class="progressions-list"></ul>
+        </section>
+
+        <article id="summary-reward-card" class="card card-reward">
+          <p class="eyebrow">Recompensa</p>
+          <p id="summary-coupon-earned" class="reward-text">—</p>
+        </article>
+      </div>
+      <div class="thumb-zone">
+        <button id="btn-summary-export" class="btn btn-secondary btn-lg" type="button">⬇ Exportar sesión</button>
+        <button id="btn-summary-done" class="btn btn-primary btn-xl" type="button">Listo</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ============ MODALS ============ -->
+  <div id="modal-plate-calc" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Calculadora de discos">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title">Calculadora de discos</h2>
+        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-plate-calc" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="plate-calc-content" class="modal-content"></div>
+    </div>
+  </div>
+
+  <div id="modal-catalog" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Catálogo de ejercicios">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title">Catálogo</h2>
+        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-catalog" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="catalog-filters" role="group" aria-label="Filtrar por categoría">
+        <button class="catalog-filter-btn active" type="button" data-category="all">Todos</button>
+        <button class="catalog-filter-btn" type="button" data-category="ESP">Espalda</button>
+        <button class="catalog-filter-btn" type="button" data-category="PEC">Pecho</button>
+        <button class="catalog-filter-btn" type="button" data-category="HOM">Hombro</button>
+        <button class="catalog-filter-btn" type="button" data-category="PIE">Pierna</button>
+        <button class="catalog-filter-btn" type="button" data-category="BRA">Brazo</button>
+        <button class="catalog-filter-btn" type="button" data-category="COR">Core</button>
+        <button class="catalog-filter-btn" type="button" data-category="CARDIO">Cardio</button>
+        <button class="catalog-filter-btn" type="button" data-category="POST">Postura</button>
+      </div>
+      <div id="catalog-list-content" class="modal-content"></div>
+    </div>
+  </div>
+
+  <div id="modal-data" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Datos y hábitos">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title">Datos y hábitos</h2>
+        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-data" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-content">
+        <h3 class="section-title">Hábitos de hoy</h3>
+        <label class="toggle-row" for="chk-water">
+          <span>💧 Agua (2.5 L)</span>
+          <input type="checkbox" id="chk-water" class="toggle-input">
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+        <label class="toggle-row" for="chk-fiber">
+          <span>🥦 Fibra (30 g)</span>
+          <input type="checkbox" id="chk-fiber" class="toggle-input">
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+        <label class="toggle-row" for="chk-nosoda">
+          <span>🚫 Sin refresco</span>
+          <input type="checkbox" id="chk-nosoda" class="toggle-input">
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+
+        <h3 class="section-title">Respaldo</h3>
+        <button id="btn-export-json" class="btn btn-secondary btn-lg" type="button">⬇ Exportar datos (JSON)</button>
+        <label class="btn btn-ghost btn-lg file-label" for="input-import-json">
+          <span>⬆ Importar datos (JSON)</span>
+          <input type="file" id="input-import-json" accept=".json">
+        </label>
+
+        <h3 class="section-title">Zona de peligro</h3>
+        <button id="btn-reset-data" class="btn btn-danger btn-lg" type="button">Borrar todos los datos</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="database.js"></script>
+  <script src="audio-haptics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

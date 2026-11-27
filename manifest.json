@@ -1,0 +1,26 @@
+{
+  "name": "Titan Home Gym — Biomechanical Companion",
+  "short_name": "TitanGym",
+  "description": "Sistema progresivo 100% offline-first para mini gym en casa: Multifuerza Gold's Gym, Training Station 900, Pesos Libres y Caminadora BH Fitness.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B121D",
+  "theme_color": "#0B121D",
+  "categories": ["fitness", "health", "sports"],
+  "icons": [
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%230B121D'/><rect x='14' y='14' width='164' height='164' rx='32' fill='%23151E2E' stroke='%234EBA86' stroke-width='6'/><path d='M44 74h16v44H44zm16-14h16v72H60zm72 0h16v72h-16zm16 14h16v44h-16zM76 90h40v12H76z' fill='%234EBA86'/></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='108' fill='%230B121D'/><rect x='36' y='36' width='440' height='440' rx='88' fill='%23151E2E' stroke='%234EBA86' stroke-width='14'/><path d='M116 196h40v120h-40zm40-36h44v192h-44zm200 0h44v192h-44zm44 36h40v120h-40zM200 240h112v32H200z' fill='%234EBA86'/></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
