@@ -1,368 +1,707 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-font-size="normal">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#0B121D">
-  <title>Titan Home Gym</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Titan Forge">
+  <meta name="theme-color" content="#F8F7F2">
+  <title>Titan Forge</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-session-active="false">
 
-  <!-- ============ TOP CHROME ============ -->
-  <div class="top-chrome">
-    <header id="top-bar">
-      <div class="top-bar-left">
-        <span id="session-badge" class="session-badge">Listo</span>
-        <span id="wake-lock-indicator" class="wake-lock-indicator" title="Pantalla activa">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-        </span>
-      </div>
-      <div class="top-bar-right">
-        <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="Activar o silenciar sonido">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-            <path class="sound-wave" d="M15.5 8.5a5 5 0 0 1 0 7"/>
-            <path class="sound-wave" d="M19 5a10 10 0 0 1 0 14"/>
-            <line class="sound-mute-line" x1="16" y1="9" x2="22" y2="15"/>
-            <line class="sound-mute-line" x1="22" y1="9" x2="16" y2="15"/>
+  <!-- ====================================================== -->
+  <!-- ONBOARDING (3 pasos)                                    -->
+  <!-- ====================================================== -->
+  <div id="onboarding-overlay" class="onboarding-overlay" hidden>
+    <div class="onb-card">
+
+      <section id="onb-step-1" class="onb-step active">
+        <p class="onb-count">Paso 1 de 3</p>
+        <h1 class="onb-title">¡Bienvenido a Titan Forge!</h1>
+        <p class="onb-text">Vamos a dejar la app a tu gusto. Son solo tres pasos.</p>
+
+        <h2 class="onb-question">¿Cómo ves mejor las letras?</h2>
+        <div class="choice-grid choice-grid-2">
+          <button class="font-choice-btn choice-btn active" type="button" data-font="normal">
+            <span class="choice-sample choice-sample-normal">Aa</span>
+            <span class="choice-label">Normal</span>
+          </button>
+          <button class="font-choice-btn choice-btn" type="button" data-font="large">
+            <span class="choice-sample choice-sample-large">Aa</span>
+            <span class="choice-label">Grande</span>
+          </button>
+        </div>
+
+        <h2 class="onb-question">¿Qué prefieres hoy?</h2>
+        <div class="choice-grid choice-grid-2">
+          <button class="profile-choice-btn choice-btn active" type="button" data-focus="activo">
+            <span class="choice-emoji" aria-hidden="true">💪</span>
+            <span class="choice-label">Quiero energía</span>
+            <span class="choice-hint">Rutinas con más ritmo</span>
+          </button>
+          <button class="profile-choice-btn choice-btn" type="button" data-focus="suave">
+            <span class="choice-emoji" aria-hidden="true">🌿</span>
+            <span class="choice-label">Quiero ir suave</span>
+            <span class="choice-hint">Rutinas más tranquilas</span>
+          </button>
+        </div>
+
+        <div class="onb-actions">
+          <button id="btn-onb-next-1" class="btn btn-primary btn-xl" type="button">Siguiente</button>
+        </div>
+      </section>
+
+      <section id="onb-step-2" class="onb-step">
+        <p class="onb-count">Paso 2 de 3</p>
+        <h1 class="onb-title">¿A qué ritmo te mueves?</h1>
+        <p class="onb-text">Esto decide cuánto dura cada repetición. Siempre lo puedes cambiar en Ajustes.</p>
+
+        <div class="choice-grid choice-grid-1">
+          <button class="pace-choice-btn choice-btn choice-row" type="button" data-pace="lento">
+            <span class="choice-emoji" aria-hidden="true">🐢</span>
+            <span class="choice-col"><span class="choice-label">Tranquilo</span><span class="choice-hint">Con calma y buen control</span></span>
+          </button>
+          <button class="pace-choice-btn choice-btn choice-row active" type="button" data-pace="medio">
+            <span class="choice-emoji" aria-hidden="true">🚶</span>
+            <span class="choice-col"><span class="choice-label">Normal</span><span class="choice-hint">Un paso cómodo para la mayoría</span></span>
+          </button>
+          <button class="pace-choice-btn choice-btn choice-row" type="button" data-pace="rapido">
+            <span class="choice-emoji" aria-hidden="true">🐇</span>
+            <span class="choice-col"><span class="choice-label">Ágil</span><span class="choice-hint">Más movimiento en menos tiempo</span></span>
+          </button>
+        </div>
+
+        <div class="onb-actions onb-actions-row">
+          <button id="btn-onb-back-2" class="btn btn-ghost btn-xl" type="button">Atrás</button>
+          <button id="btn-onb-next-2" class="btn btn-primary btn-xl" type="button">Siguiente</button>
+        </div>
+      </section>
+
+      <section id="onb-step-3" class="onb-step">
+        <p class="onb-count">Paso 3 de 3</p>
+        <h1 class="onb-title">Una voz te irá guiando</h1>
+        <p class="onb-text">Durante la rutina la app te habla y te avisa con sonidos. No tendrás que tocar el teléfono entre series. Sube el volumen y prueba el sonido.</p>
+        <div class="onb-illustration" aria-hidden="true">
+          <svg viewBox="0 0 120 120" width="120" height="120" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="48 36 30 50 14 50 14 70 30 70 48 84 48 36"/>
+            <path d="M64 46a20 20 0 0 1 0 28"/>
+            <path d="M78 34a38 38 0 0 1 0 52"/>
+            <path d="M92 22a56 56 0 0 1 0 76"/>
           </svg>
-        </button>
-        <button id="btn-emergency-express" class="btn-emergency" type="button">⚡ Salvar Sesión (20m)</button>
-      </div>
-    </header>
-    <div id="session-progress-bar" class="session-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <div id="session-progress-fill" class="session-progress-fill"></div>
+        </div>
+        <div class="onb-actions onb-actions-row">
+          <button id="btn-onb-back-3" class="btn btn-ghost btn-xl" type="button">Atrás</button>
+          <button id="btn-onb-finish" class="btn btn-primary btn-xl" type="button">🔊 Probar sonido y empezar</button>
+        </div>
+      </section>
+
     </div>
   </div>
 
+  <!-- ====================================================== -->
+  <!-- APP PRINCIPAL                                           -->
+  <!-- ====================================================== -->
   <main id="app-main">
 
-    <!-- ============ 1. IDLE ============ -->
-    <section id="screen-idle" class="screen active" aria-label="Inicio">
-      <div class="screen-body">
-        <article class="card card-zero-guilt">
-          <p class="eyebrow">Próxima sesión</p>
-          <h1 id="idle-next-workout-title" class="card-title">Cargando…</h1>
-          <p id="idle-next-workout-subtitle" class="card-subtitle">Sin culpa. Sin excusas. Solo el siguiente paso.</p>
-          <div class="chip-row">
-            <span id="idle-streak-badge" class="chip chip-streak">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 2s5 4.5 5 9.5a5 5 0 0 1-10 0c0-1.7.7-3 1.5-4 .3 1.2 1 2 2 2 0-3 .5-5 1.5-7.5z"/></svg>
-              <span>Racha 0</span>
-            </span>
-            <span class="chip chip-coupon">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M13 6v12" stroke-dasharray="2 2"/></svg>
-              <span>Cupones: <strong id="idle-coupons-count">0</strong></span>
-            </span>
-          </div>
-        </article>
+    <!-- ============ CALENDARIO ============ -->
+    <section id="view-calendario" class="tab-view" aria-label="Calendario">
+      <header class="view-header">
+        <h1 class="view-title">Calendario</h1>
+        <p class="view-subtitle">Cada día que te mueves cuenta.</p>
+      </header>
 
-        <div id="workout-selector" class="workout-selector" role="tablist" aria-label="Seleccionar rutina">
-          <button class="workout-tab active" type="button" role="tab" data-workout="A">Rutina A</button>
-          <button class="workout-tab" type="button" role="tab" data-workout="B">Rutina B</button>
-          <button class="workout-tab" type="button" role="tab" data-workout="C">Rutina C</button>
-        </div>
-
-        <section class="card">
-          <h2 class="section-title">Vista previa</h2>
-          <ul id="idle-exercise-list" class="exercise-preview-list"></ul>
-        </section>
-
-        <div class="tool-row">
-          <button id="btn-open-plate-calc" class="tool-btn" type="button">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="3" height="6" rx="1"/><rect x="5" y="6" width="3" height="12" rx="1"/><path d="M8 12h8"/><rect x="16" y="6" width="3" height="12" rx="1"/><rect x="19" y="9" width="3" height="6" rx="1"/></svg>
-            <span>Discos</span>
-          </button>
-          <button id="btn-open-catalog" class="tool-btn" type="button">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
-            <span>Catálogo</span>
-          </button>
-          <button id="btn-open-data" class="tool-btn" type="button">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
-            <span>Datos</span>
-          </button>
-        </div>
+      <div class="cal-nav">
+        <button id="cal-prev-month" class="icon-btn" type="button" aria-label="Mes anterior">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <h2 id="cal-month-label" class="cal-month-label">Mes</h2>
+        <button id="cal-next-month" class="icon-btn" type="button" aria-label="Mes siguiente">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
       </div>
 
-      <div class="thumb-zone">
-        <button id="btn-start-workout" class="btn btn-primary btn-xl" type="button">🔥 Iniciar Sesión (~60 min)</button>
-        <button id="btn-start-express" class="btn btn-secondary btn-lg" type="button">⚡ Salvar la Sesión (Modo Express 20 min)</button>
+      <p id="cal-month-summary" class="cal-month-summary">Este mes vas muy bien.</p>
+
+      <div class="cal-weekdays" aria-hidden="true">
+        <span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span>
+      </div>
+      <div id="cal-grid" class="cal-grid"></div>
+
+      <article id="cal-detail-card" class="card cal-detail-card">
+        <h3 id="cal-detail-date" class="card-heading">Elige un día</h3>
+        <p id="cal-detail-meta" class="card-text">Toca un día del calendario para ver cómo te fue.</p>
+        <div id="cal-detail-tags" class="tag-row"></div>
+      </article>
+    </section>
+
+    <!-- ============ ALIMENTACIÓN ============ -->
+    <section id="view-alimentacion" class="tab-view" aria-label="Alimentación">
+      <header class="view-header">
+        <h1 class="view-title">Alimentación</h1>
+        <p class="view-subtitle">Pequeños hábitos de hoy.</p>
+      </header>
+
+      <div id="daily-habits-list" class="habits-list">
+        <button class="habit-card" type="button" data-habit="agua" aria-pressed="false">
+          <span class="habit-icon habit-icon-blue" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7s6 6.3 6 10.6a6 6 0 0 1-12 0C6 9 12 2.7 12 2.7z"/></svg>
+          </span>
+          <span class="habit-text">
+            <span class="habit-label">Tomé mi agua</span>
+            <span class="habit-hint">Unos 2 litros durante el día</span>
+          </span>
+          <span class="habit-state">Marcar</span>
+        </button>
+        <button class="habit-card" type="button" data-habit="fibra" aria-pressed="false">
+          <span class="habit-icon habit-icon-green" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.4-6.5C10 13.700 12 12 12 12"/></svg>
+          </span>
+          <span class="habit-text">
+            <span class="habit-label">Comí fibra</span>
+            <span class="habit-hint">Verduras, frutas o avena</span>
+          </span>
+          <span class="habit-state">Marcar</span>
+        </button>
+        <button class="habit-card" type="button" data-habit="cara_lavar" aria-pressed="false">
+          <span class="habit-icon habit-icon-amber" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.500 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.010" y2="9"/><line x1="15" y1="9" x2="15.010" y2="9"/></svg>
+          </span>
+          <span class="habit-text">
+            <span class="habit-label">Me lavé la cara</span>
+            <span class="habit-hint">Con agua y jabón suave</span>
+          </span>
+          <span class="habit-state">Marcar</span>
+        </button>
+        <button class="habit-card" type="button" data-habit="cara_productos" aria-pressed="false">
+          <span class="habit-icon habit-icon-green" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.800 4.800L18.600 9.600 13.800 11.400 12 16.200 10.200 11.400 5.400 9.600 10.200 7.800z"/><path d="M19 15l.9 2.100L22 18l-2.100.9L19 21l-.9-2.100L16 18l2.100-.9z"/></svg>
+          </span>
+          <span class="habit-text">
+            <span class="habit-label">Usé mis productos</span>
+            <span class="habit-hint">Crema o cuidado de la piel</span>
+          </span>
+          <span class="habit-state">Marcar</span>
+        </button>
+      </div>
+
+      <article id="alaya-plan-card" class="card alaya-card">
+        <h2 class="card-heading">Mi plan de comidas</h2>
+        <p class="card-text card-text-muted">Plan de Alaya Nutrición</p>
+        <div class="meal-block">
+          <h3 class="meal-title"><span aria-hidden="true">🌅</span> Desayuno</h3>
+          <p id="alaya-desayuno" class="meal-text">Aún no hay plan guardado.</p>
+        </div>
+        <div class="meal-block">
+          <h3 class="meal-title"><span aria-hidden="true">☀️</span> Almuerzo</h3>
+          <p id="alaya-almuerzo" class="meal-text">Aún no hay plan guardado.</p>
+        </div>
+        <div class="meal-block">
+          <h3 class="meal-title"><span aria-hidden="true">🌙</span> Cena</h3>
+          <p id="alaya-cena" class="meal-text">Aún no hay plan guardado.</p>
+        </div>
+        <p id="alaya-note" class="alaya-note"></p>
+      </article>
+
+      <button id="btn-toggle-equivalencias" class="btn btn-ghost btn-lg btn-block" type="button" aria-expanded="false">Ver lista de alimentos y medidas de casa</button>
+
+      <div id="alaya-equivalencias-panel" class="card equiv-panel" hidden>
+        <div id="alaya-group-filters" class="chip-scroller" role="group" aria-label="Grupos de alimentos"></div>
+        <div id="alaya-equivalencias-list" class="equiv-list"></div>
       </div>
     </section>
 
-    <!-- ============ 2. WARMUP ============ -->
-    <section id="screen-warmup" class="screen" aria-label="Calentamiento">
-      <div class="screen-body">
-        <span id="warmup-step-badge" class="step-badge">Calentamiento 1/1</span>
-        <h2 id="warmup-title" class="screen-title">Calentamiento</h2>
-        <span id="warmup-equipment" class="pill pill-equipment">Peso corporal</span>
-        <article class="card">
-          <p class="eyebrow">Prescripción</p>
-          <p id="warmup-prescription" class="prescription">—</p>
-          <p class="eyebrow">Claves técnicas</p>
-          <ul id="warmup-cues-list" class="cues-list"></ul>
-        </article>
-        <div class="timer-card">
-          <span id="warmup-timer-display" class="big-timer tabular">00:00</span>
-        </div>
+    <!-- ============ RUTINA ============ -->
+    <section id="view-rutina" class="tab-view active" aria-label="Rutina">
+      <header class="view-header">
+        <h1 class="view-title">Tu rutina</h1>
+        <p class="view-subtitle">Un paso a la vez. Tú puedes.</p>
+      </header>
+
+      <div id="week-strip" class="week-strip" aria-label="Tu semana">
+        <span class="week-day" data-dow="1"><span class="week-day-name">L</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="2"><span class="week-day-name">M</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="3"><span class="week-day-name">X</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="4"><span class="week-day-name">J</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="5"><span class="week-day-name">V</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="6"><span class="week-day-name">S</span><span class="week-day-mark" aria-hidden="true"></span></span>
+        <span class="week-day" data-dow="0"><span class="week-day-name">D</span><span class="week-day-mark" aria-hidden="true"></span></span>
       </div>
-      <div class="thumb-zone">
-        <button id="btn-warmup-timer-toggle" class="btn btn-secondary btn-lg" type="button">▶ Iniciar cronómetro</button>
-        <div class="btn-row">
-          <button id="btn-warmup-prev" class="btn btn-ghost btn-lg" type="button" aria-label="Anterior">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-            <span>Anterior</span>
-          </button>
-          <button id="btn-warmup-next" class="btn btn-ghost btn-lg" type="button" aria-label="Siguiente">
-            <span>Siguiente</span>
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-          </button>
+
+      <div id="gentle-comeback-banner" class="comeback-banner" hidden>
+        <div class="comeback-text">
+          <h2 class="comeback-title">¡Qué bueno verte de nuevo! 🌱</h2>
+          <p class="comeback-sub">Empieza con solo 5 minutos. Sin presión.</p>
         </div>
-        <button id="btn-warmup-complete" class="btn btn-primary btn-xl" type="button">✓ Calentamiento listo</button>
+        <button id="btn-start-micro-5m" class="btn btn-amber btn-lg" type="button">Empezar 5 minutos</button>
+      </div>
+
+      <article id="today-workout-card" class="card today-card">
+        <span id="today-workout-badge" class="badge badge-green">Hoy</span>
+        <h2 id="today-workout-title" class="today-title">Cargando tu rutina…</h2>
+        <div class="today-meta">
+          <span class="meta-item">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span id="today-workout-duration">—</span>
+          </span>
+          <span id="today-workout-muscles" class="meta-item meta-muscles">—</span>
+        </div>
+        <div id="today-blocks-preview" class="blocks-preview"></div>
+        <div id="today-active-wildcard" class="active-wildcard" hidden></div>
+      </article>
+
+      <div class="thumb-zone">
+        <button id="btn-start-today" class="btn btn-primary btn-xl btn-block" type="button">▶ Empezar entrenamiento de hoy</button>
+        <button id="btn-start-short-20m" class="btn btn-amber btn-lg btn-block" type="button">⚡ Tengo poco tiempo (20 min)</button>
       </div>
     </section>
 
-    <!-- ============ 3. ACTIVE SET ============ -->
-    <section id="screen-active-set" class="screen" aria-label="Serie activa">
-      <div class="screen-body">
-        <div class="set-header">
-          <span id="active-exercise-index" class="step-badge">Ejercicio 1/1</span>
-          <span id="active-set-badge" class="step-badge step-badge-go">Serie 1/3</span>
-          <span id="active-muscle-tag" class="pill pill-muscle">—</span>
-        </div>
+    <!-- ============ CUPONES ============ -->
+    <section id="view-cupones" class="tab-view" aria-label="Cupones">
+      <header class="view-header">
+        <h1 class="view-title">Cupones</h1>
+        <p class="view-subtitle">Tu esfuerzo se convierte en premios.</p>
+      </header>
 
-        <article class="card card-biomech">
-          <h2 id="active-exercise-name" class="exercise-name">Ejercicio</h2>
-          <div class="chip-row">
-            <span id="active-equipment-pill" class="pill pill-equipment">—</span>
-            <span id="active-plate-hint" class="pill pill-plate">—</span>
-            <span id="active-tempo-badge" class="pill pill-tempo">Tempo 3-1-1</span>
+      <article class="card points-card">
+        <p class="eyebrow">Tus puntos</p>
+        <p id="coupons-points-balance" class="points-balance">0</p>
+        <div class="points-meta">
+          <div class="points-meta-item">
+            <span class="eyebrow">Esta semana</span>
+            <span id="coupons-weekly-progress" class="points-meta-value">0 entrenamientos</span>
           </div>
-          <div id="active-visual-guide" class="visual-guide" aria-label="Guía visual del ejercicio"></div>
-          <p class="eyebrow">Claves</p>
-          <ul id="active-cues-list" class="cues-list"></ul>
-          <div class="mistake-box">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <p id="active-mistake-text">—</p>
-          </div>
-          <button id="btn-swap-exercise" class="btn btn-ghost btn-sm" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            <span>Cambiar ejercicio</span>
-          </button>
-        </article>
-
-        <div class="elapsed-card">
-          <span class="eyebrow">Tiempo en serie</span>
-          <span id="active-set-elapsed" class="elapsed-time tabular">00:00</span>
-        </div>
-
-        <div id="active-coupon-bar" class="coupon-bar" hidden>
-          <span id="active-coupon-text" class="coupon-text">Tienes un cupón disponible</span>
-          <button id="btn-use-coupon" class="btn btn-secondary btn-sm" type="button">Usar cupón</button>
-        </div>
-      </div>
-
-      <div class="thumb-zone thumb-logger">
-        <div class="stepper-row">
-          <div class="stepper" aria-label="Carga">
-            <span class="stepper-label">Carga (kg)</span>
-            <div class="stepper-controls">
-              <button id="btn-weight-minus" class="stepper-btn" type="button" aria-label="Reducir carga">−</button>
-              <span id="active-weight-value" class="stepper-value tabular">0</span>
-              <button id="btn-weight-plus" class="stepper-btn" type="button" aria-label="Aumentar carga">+</button>
-            </div>
-          </div>
-          <div class="stepper" aria-label="Repeticiones">
-            <span class="stepper-label">Reps</span>
-            <div class="stepper-controls">
-              <button id="btn-reps-minus" class="stepper-btn" type="button" aria-label="Reducir repeticiones">−</button>
-              <span id="active-reps-value" class="stepper-value tabular">0</span>
-              <button id="btn-reps-plus" class="stepper-btn" type="button" aria-label="Aumentar repeticiones">+</button>
-            </div>
+          <div class="points-meta-item">
+            <span class="eyebrow">En total</span>
+            <span id="coupons-total-sessions" class="points-meta-value">0 sesiones</span>
           </div>
         </div>
-        <div id="rpe-selector" class="rpe-selector" role="group" aria-label="Esfuerzo percibido">
-          <button class="rpe-btn rpe-easy" type="button" data-rpe="easy">😌 Fácil</button>
-          <button class="rpe-btn rpe-on-point active" type="button" data-rpe="on_point">🎯 En punto</button>
-          <button class="rpe-btn rpe-limit" type="button" data-rpe="limit">🔥 Al límite</button>
-        </div>
-        <button id="btn-confirm-set" class="btn btn-primary btn-giant" type="button">✓ Confirmar Serie</button>
-      </div>
+      </article>
+
+      <section class="section-block">
+        <h2 class="section-title">Comodines para días difíciles</h2>
+        <p class="section-sub">Úsalos cuando lo necesites. Sin culpa.</p>
+        <div id="wildcards-grid" class="coupon-grid"></div>
+      </section>
+
+      <section class="section-block">
+        <h2 class="section-title">Premios para ti</h2>
+        <p class="section-sub">Canjea tus puntos por algo que disfrutes.</p>
+        <div id="rewards-grid" class="coupon-grid"></div>
+      </section>
+
+      <section class="section-block">
+        <h2 class="section-title">Premios que ya disfrutaste</h2>
+        <ul id="redeemed-history-list" class="history-list"></ul>
+      </section>
     </section>
 
-    <!-- ============ 4. REST ============ -->
-    <section id="screen-rest" class="screen" aria-label="Descanso">
-      <div class="screen-body screen-body-center">
-        <div class="rest-ring-wrap">
-          <svg id="rest-svg-ring" viewBox="0 0 260 260" aria-hidden="true">
-            <circle id="rest-ring-track" cx="130" cy="130" r="110" />
-            <circle id="rest-ring-progress" cx="130" cy="130" r="110" stroke-dasharray="691.15" stroke-dashoffset="0" />
-          </svg>
-          <div class="rest-center">
-            <span id="rest-time-remaining" class="rest-time tabular">00:00</span>
-            <span id="rest-status-label" class="rest-label">Descansa</span>
-          </div>
+    <!-- ============ AJUSTES ============ -->
+    <section id="view-ajustes" class="tab-view" aria-label="Ajustes">
+      <header class="view-header">
+        <h1 class="view-title">Ajustes</h1>
+        <p class="view-subtitle">Deja la app a tu manera.</p>
+      </header>
+
+      <section class="card settings-card">
+        <h2 class="card-heading">Ritmo de las repeticiones</h2>
+        <div id="settings-pace-group" class="segmented" role="group" aria-label="Ritmo">
+          <button class="settings-pace-btn segmented-btn" type="button" data-pace="lento">Tranquilo</button>
+          <button class="settings-pace-btn segmented-btn active" type="button" data-pace="medio">Normal</button>
+          <button class="settings-pace-btn segmented-btn" type="button" data-pace="rapido">Ágil</button>
         </div>
+      </section>
 
-        <article class="card card-next">
-          <p class="eyebrow">Siguiente</p>
-          <h3 id="rest-next-title" class="next-title">—</h3>
-          <p id="rest-next-load" class="next-load tabular">—</p>
-          <p id="rest-progression-alert" class="progression-alert" hidden></p>
-        </article>
-      </div>
-      <div class="thumb-zone">
-        <div class="btn-row">
-          <button id="btn-rest-minus-15" class="btn btn-ghost btn-lg" type="button">−15s</button>
-          <button id="btn-rest-plus-15" class="btn btn-ghost btn-lg" type="button">+15s</button>
+      <section class="card settings-card">
+        <h2 class="card-heading">Tamaño de las letras</h2>
+        <div id="settings-font-group" class="segmented" role="group" aria-label="Tamaño de letra">
+          <button class="settings-font-btn segmented-btn active" type="button" data-font="normal">Normal</button>
+          <button class="settings-font-btn segmented-btn" type="button" data-font="large">Grande</button>
         </div>
-        <button id="btn-rest-skip" class="btn btn-primary btn-xl" type="button">Saltar descanso ›</button>
-      </div>
-    </section>
+      </section>
 
-    <!-- ============ 5. COOLDOWN ============ -->
-    <section id="screen-cooldown" class="screen" aria-label="Enfriamiento">
-      <div class="screen-body">
-        <span id="cooldown-step-badge" class="step-badge">Enfriamiento</span>
-        <h2 id="cooldown-title" class="screen-title">Vuelta a la calma</h2>
-        <p id="cooldown-subtitle" class="card-subtitle">Baja pulsaciones y estira.</p>
-        <article class="card">
-          <ul id="cooldown-checklist" class="checklist"></ul>
-        </article>
-        <div class="timer-card">
-          <span id="cooldown-timer-display" class="big-timer tabular">00:00</span>
-        </div>
-      </div>
-      <div class="thumb-zone">
-        <button id="btn-cooldown-timer-toggle" class="btn btn-secondary btn-lg" type="button">▶ Iniciar cronómetro</button>
-        <button id="btn-finish-cooldown" class="btn btn-primary btn-xl" type="button">✓ Terminar sesión</button>
-      </div>
-    </section>
+      <section class="card settings-card">
+        <h2 class="card-heading">Sonido</h2>
+        <label class="toggle-row" for="toggle-voice-guide">
+          <span class="toggle-text">
+            <span class="toggle-label">Voz que me guía</span>
+            <span class="toggle-hint">Te dice qué hacer en cada paso</span>
+          </span>
+          <input type="checkbox" id="toggle-voice-guide" class="toggle-input" checked>
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+        <label class="toggle-row" for="toggle-sound-fx">
+          <span class="toggle-text">
+            <span class="toggle-label">Pitidos y avisos</span>
+            <span class="toggle-hint">Cuenta regresiva 3, 2, 1</span>
+          </span>
+          <input type="checkbox" id="toggle-sound-fx" class="toggle-input" checked>
+          <span class="toggle-switch" aria-hidden="true"></span>
+        </label>
+      </section>
 
-    <!-- ============ 6. SUMMARY ============ -->
-    <section id="screen-summary" class="screen" aria-label="Resumen">
-      <div class="screen-body">
-        <span id="summary-mode-badge" class="step-badge step-badge-go">Sesión completa</span>
-        <h2 id="summary-title" class="screen-title">¡Sesión completada!</h2>
-        <p id="summary-subtitle" class="card-subtitle">Buen trabajo.</p>
+      <section class="card settings-card">
+        <h2 class="card-heading">Mis herramientas</h2>
+        <button id="btn-open-bank" class="btn btn-ghost btn-lg btn-block btn-left" type="button">📚 Abrir Banco de Ejercicios</button>
+        <button id="btn-open-alaya-editor" class="btn btn-ghost btn-lg btn-block btn-left" type="button">🥗 Editar mi plan de comidas</button>
+        <button id="btn-open-install-guide" class="btn btn-ghost btn-lg btn-block btn-left" type="button">📲 Instalar en mi teléfono</button>
+      </section>
 
-        <div class="metrics-grid">
-          <div class="metric">
-            <span class="metric-label">Tonelaje</span>
-            <span class="metric-value tabular"><span id="summary-tonnage">0</span> <small>kg</small></span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Duración</span>
-            <span id="summary-duration" class="metric-value tabular">0 min</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Series</span>
-            <span id="summary-sets-completed" class="metric-value tabular">0</span>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Distancia</span>
-            <span id="summary-distance" class="metric-value tabular">0 km</span>
-          </div>
-        </div>
-
-        <section class="card">
-          <h3 class="section-title">Progresiones</h3>
-          <ul id="summary-progressions-list" class="progressions-list"></ul>
-        </section>
-
-        <article id="summary-reward-card" class="card card-reward">
-          <p class="eyebrow">Recompensa</p>
-          <p id="summary-coupon-earned" class="reward-text">—</p>
-        </article>
-      </div>
-      <div class="thumb-zone">
-        <button id="btn-summary-export" class="btn btn-secondary btn-lg" type="button">⬇ Exportar sesión</button>
-        <button id="btn-summary-done" class="btn btn-primary btn-xl" type="button">Listo</button>
-      </div>
+      <section class="card settings-card">
+        <h2 class="card-heading">Copia de seguridad</h2>
+        <p class="card-text card-text-muted">Guarda tus datos en un archivo para no perderlos si cambias de teléfono.</p>
+        <button id="btn-export-backup" class="btn btn-secondary btn-lg btn-block" type="button">⬇ Guardar copia</button>
+        <button id="btn-import-backup" class="btn btn-ghost btn-lg btn-block" type="button">⬆ Recuperar copia</button>
+        <input type="file" id="input-import-backup" accept=".json" hidden>
+      </section>
     </section>
 
   </main>
 
-  <!-- ============ MODALS ============ -->
-  <div id="modal-plate-calc" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Calculadora de discos">
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h2 class="modal-title">Calculadora de discos</h2>
-        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-plate-calc" aria-label="Cerrar">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-        </button>
+  <!-- ====================================================== -->
+  <!-- BARRA INFERIOR                                          -->
+  <!-- ====================================================== -->
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Navegación principal">
+    <button class="nav-tab" type="button" data-tab="calendario">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <span>Calendario</span>
+    </button>
+    <button class="nav-tab" type="button" data-tab="alimentacion">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7c-2-2-6-2-7 2-1 4 1 11 4 11 1.500 0 2-1 3-1s1.500 1 3 1c3 0 5-7 4-11-1-4-5-4-7-2z"/><path d="M12 7c0-2 1-4 3-5"/></svg>
+      <span>Alimentación</span>
+    </button>
+    <button class="nav-tab nav-tab-center active" type="button" data-tab="rutina">
+      <span class="nav-center-bubble">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.500 6.500v11"/><path d="M17.500 6.500v11"/><path d="M3 9v6"/><path d="M21 9v6"/><path d="M6.500 12h11"/></svg>
+      </span>
+      <span>Rutina</span>
+    </button>
+    <button class="nav-tab" type="button" data-tab="cupones">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><line x1="12" y1="8" x2="12" y2="21"/><path d="M3 12h18"/><path d="M12 8c-2.500 0-4.500-1-4.500-3a2 2 0 0 1 4-.5L12 8z"/><path d="M12 8c2.500 0 4.500-1 4.500-3a2 2 0 0 0-4-.5L12 8z"/></svg>
+      <span>Cupones</span>
+    </button>
+    <button class="nav-tab" type="button" data-tab="ajustes">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.700 1.700 0 0 0 .3 1.800l.1.1a2 2 0 1 1-2.800 2.800l-.1-.1a1.700 1.700 0 0 0-1.800-.3 1.700 1.700 0 0 0-1 1.500V21a2 2 0 0 1-4 0v-.1a1.700 1.700 0 0 0-1.100-1.500 1.700 1.700 0 0 0-1.800.3l-.1.1a2 2 0 1 1-2.800-2.800l.1-.1a1.700 1.700 0 0 0 .3-1.800 1.700 1.700 0 0 0-1.500-1H3a2 2 0 0 1 0-4h.1a1.700 1.700 0 0 0 1.500-1.100 1.700 1.700 0 0 0-.3-1.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.700 1.700 0 0 0 1.800.3H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 0 1 4 0v.1a1.700 1.700 0 0 0 1 1.500 1.700 1.700 0 0 0 1.800-.3l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.3 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 0 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z"/></svg>
+      <span>Ajustes</span>
+    </button>
+  </nav>
+
+  <!-- ====================================================== -->
+  <!-- REPRODUCTOR MANOS LIBRES                                -->
+  <!-- ====================================================== -->
+  <div id="workout-player" class="workout-player" hidden>
+
+    <header class="player-header">
+      <button id="btn-exit-workout" class="icon-btn icon-btn-outlined" type="button" aria-label="Salir de la rutina">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+      <div class="player-header-center">
+        <span id="player-block-label" class="player-block-label">Movilidad</span>
+        <span id="wake-lock-badge" class="wake-lock-badge" title="La pantalla se mantiene encendida">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+          <span>Pantalla activa</span>
+        </span>
       </div>
-      <div id="plate-calc-content" class="modal-content"></div>
+      <button id="btn-player-mute" class="icon-btn icon-btn-outlined" type="button" aria-label="Silenciar o activar el sonido">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path class="sound-wave" d="M15.500 8.500a5 5 0 0 1 0 7"/>
+          <path class="sound-wave" d="M19 5a10 10 0 0 1 0 14"/>
+          <line class="sound-mute-line" x1="16" y1="9" x2="22" y2="15"/>
+          <line class="sound-mute-line" x1="22" y1="9" x2="16" y2="15"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="progress-track player-session-track">
+      <div id="player-session-progress" class="progress-fill"></div>
     </div>
+
+    <!-- Etapa activa -->
+    <section id="player-active-stage" class="player-stage player-stage-active">
+      <div class="player-info">
+        <span id="player-phase-pill" class="phase-pill">Prepárate</span>
+        <h2 id="player-exercise-name" class="player-exercise-name">Ejercicio</h2>
+        <p id="player-subtitle-cue" class="player-subtitle-cue" aria-live="polite">Escucha la voz y sigue el movimiento.</p>
+      </div>
+
+      <div id="player-media-box" class="media-box">
+        <img id="player-image" alt="">
+        <video id="player-video" autoplay loop muted playsinline></video>
+        <span id="player-treadmill-badge" class="treadmill-badge" hidden>Nivel 0</span>
+      </div>
+
+      <div class="player-timer-wrap">
+        <div id="player-timer-digits" class="timer-digits" aria-live="off">00:00</div>
+        <div class="progress-track player-timer-track">
+          <div id="player-timer-progress" class="progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="thumb-zone player-controls">
+        <button id="btn-player-pause" class="btn btn-dark btn-xl btn-block" type="button">⏸ Pausar</button>
+        <button id="btn-player-skip-step" class="btn btn-ghost btn-lg btn-block" type="button">Saltar paso</button>
+      </div>
+    </section>
+
+    <!-- Etapa transición manual -->
+    <section id="player-transition-stage" class="player-stage player-stage-transition" hidden>
+      <div class="transition-scroll">
+        <div class="transition-done">
+          <span class="transition-check" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </span>
+          <h2 id="transition-completed-title" class="transition-title">¡Ejercicio terminado!</h2>
+          <p class="transition-sub">¿Cómo se sintió?</p>
+        </div>
+
+        <div id="feedback-group" class="feedback-group" role="group" aria-label="Cómo se sintió">
+          <button class="feedback-btn feedback-soft" type="button" data-feedback="suave">
+            <span class="feedback-emoji" aria-hidden="true">😌</span>
+            <span>Muy suave</span>
+          </button>
+          <button class="feedback-btn feedback-good active" type="button" data-feedback="bien">
+            <span class="feedback-emoji" aria-hidden="true">😊</span>
+            <span>Bien</span>
+          </button>
+          <button class="feedback-btn feedback-hard" type="button" data-feedback="duro">
+            <span class="feedback-emoji" aria-hidden="true">😮‍💨</span>
+            <span>Muy duro</span>
+          </button>
+        </div>
+
+        <article class="card next-preview">
+          <p class="eyebrow">Lo que sigue</p>
+          <div class="next-media">
+            <img id="transition-next-img" alt="">
+            <video id="transition-next-video" autoplay loop muted playsinline></video>
+          </div>
+          <h3 id="transition-next-name" class="next-name">—</h3>
+          <p id="transition-next-prescription" class="next-prescription">—</p>
+        </article>
+      </div>
+
+      <div class="thumb-zone player-controls">
+        <button id="btn-next-exercise-ready" class="btn btn-primary btn-xl btn-block btn-tall" type="button">Ya estoy listo → Siguiente ejercicio</button>
+        <button id="btn-swap-softer" class="btn btn-ghost btn-lg btn-block" type="button">🌿 Cambiar por uno más suave</button>
+      </div>
+    </section>
+
+    <!-- Etapa victoria -->
+    <section id="player-victory-stage" class="player-stage player-stage-victory" hidden>
+      <div class="victory-scroll">
+        <div class="victory-burst" aria-hidden="true">
+          <svg viewBox="0 0 120 120" width="120" height="120" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="60" cy="60" r="46"/>
+            <polyline points="38 62 54 78 84 44"/>
+          </svg>
+        </div>
+        <h2 id="victory-title" class="victory-title">¡Lo lograste!</h2>
+        <p id="victory-subtitle" class="victory-subtitle">Hoy cumpliste contigo. Estás más fuerte que ayer.</p>
+
+        <div class="victory-stats">
+          <div class="victory-stat">
+            <span class="eyebrow">Duración</span>
+            <span id="victory-duration" class="victory-stat-value">0 min</span>
+          </div>
+          <div class="victory-stat">
+            <span class="eyebrow">Puntos ganados</span>
+            <span id="victory-points-earned" class="victory-stat-value">+0</span>
+          </div>
+        </div>
+
+        <div class="victory-muscles">
+          <p class="eyebrow">Músculos que trabajaste</p>
+          <div id="victory-muscles-tags" class="tag-row tag-row-center"></div>
+        </div>
+      </div>
+      <div class="thumb-zone player-controls">
+        <button id="btn-victory-finish" class="btn btn-primary btn-xl btn-block btn-tall" type="button">¡Terminar y celebrar!</button>
+      </div>
+    </section>
+
   </div>
 
-  <div id="modal-catalog" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Catálogo de ejercicios">
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h2 class="modal-title">Catálogo</h2>
-        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-catalog" aria-label="Cerrar">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="catalog-filters" role="group" aria-label="Filtrar por categoría">
-        <button class="catalog-filter-btn active" type="button" data-category="all">Todos</button>
-        <button class="catalog-filter-btn" type="button" data-category="ESP">Espalda</button>
-        <button class="catalog-filter-btn" type="button" data-category="PEC">Pecho</button>
-        <button class="catalog-filter-btn" type="button" data-category="HOM">Hombro</button>
-        <button class="catalog-filter-btn" type="button" data-category="PIE">Pierna</button>
-        <button class="catalog-filter-btn" type="button" data-category="BRA">Brazo</button>
-        <button class="catalog-filter-btn" type="button" data-category="COR">Core</button>
-        <button class="catalog-filter-btn" type="button" data-category="CARDIO">Cardio</button>
-        <button class="catalog-filter-btn" type="button" data-category="POST">Postura</button>
-      </div>
-      <div id="catalog-list-content" class="modal-content"></div>
-    </div>
+  <!-- ====================================================== -->
+  <!-- TOAST DESHACER                                          -->
+  <!-- ====================================================== -->
+  <div id="undo-toast" class="undo-toast" role="status" aria-live="polite" hidden>
+    <span id="undo-toast-text" class="undo-toast-text">Listo</span>
+    <button id="btn-undo-action" class="undo-toast-btn" type="button">Deshacer</button>
   </div>
 
-  <div id="modal-data" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Datos y hábitos">
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h2 class="modal-title">Datos y hábitos</h2>
-        <button class="btn-close-modal icon-btn" type="button" data-close-modal="modal-data" aria-label="Cerrar">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-        </button>
+  <!-- ====================================================== -->
+  <!-- BOTTOM-SHEETS (dialog)                                  -->
+  <!-- ====================================================== -->
+  <dialog id="dialog-bank" class="sheet" aria-labelledby="bank-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h2 id="bank-title" class="sheet-title">Banco de Ejercicios</h2>
+      <button id="btn-close-bank" class="icon-btn icon-btn-filled" type="button" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </header>
+    <div class="sheet-tools">
+      <input type="search" id="bank-search-input" class="text-input" placeholder="Buscar ejercicio…" autocomplete="off" aria-label="Buscar ejercicio">
+      <div id="bank-category-filters" class="chip-scroller" role="group" aria-label="Categorías"></div>
+      <button id="btn-bank-new" class="btn btn-secondary btn-lg btn-block" type="button">＋ Agregar mi propio ejercicio</button>
+    </div>
+    <div id="bank-exercises-list" class="sheet-body bank-list"></div>
+  </dialog>
+
+  <dialog id="dialog-bank-form" class="sheet" aria-labelledby="bank-form-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h2 id="bank-form-title" class="sheet-title">Mi ejercicio</h2>
+    </header>
+    <form id="bank-form" class="sheet-body form-stack" onsubmit="return false;" novalidate>
+      <input type="hidden" id="bank-edit-id">
+      <label class="field" for="bank-input-name">
+        <span class="field-label">Nombre del ejercicio</span>
+        <input type="text" id="bank-input-name" class="text-input" placeholder="Por ejemplo: Sentadilla con silla" autocomplete="off" maxlength="60">
+      </label>
+      <label class="field" for="bank-input-muscle">
+        <span class="field-label">¿Qué músculo trabaja?</span>
+        <select id="bank-input-muscle" class="text-input">
+          <option value="Espalda">Espalda</option>
+          <option value="Pecho">Pecho</option>
+          <option value="Hombros">Hombros</option>
+          <option value="Piernas">Piernas</option>
+          <option value="Brazos">Brazos</option>
+          <option value="Abdomen">Abdomen</option>
+          <option value="Glúteos">Glúteos</option>
+          <option value="Cuerpo completo">Cuerpo completo</option>
+        </select>
+      </label>
+      <label class="toggle-row" for="bank-input-unilateral">
+        <span class="toggle-text">
+          <span class="toggle-label">Se hace de un lado y luego del otro</span>
+          <span class="toggle-hint">Por ejemplo, brazo derecho y luego izquierdo</span>
+        </span>
+        <input type="checkbox" id="bank-input-unilateral" class="toggle-input">
+        <span class="toggle-switch" aria-hidden="true"></span>
+      </label>
+      <label class="field" for="bank-input-media">
+        <span class="field-label">Foto o video (opcional)</span>
+        <input type="file" id="bank-input-media" class="file-input" accept="image/*,video/mp4,video/webm">
+      </label>
+      <div id="bank-media-preview" class="bank-media-preview"></div>
+      <div class="sheet-actions">
+        <button id="btn-save-bank-item" class="btn btn-primary btn-xl btn-block" type="submit">Guardar ejercicio</button>
+        <button id="btn-cancel-bank-form" class="btn btn-ghost btn-lg btn-block" type="button">Cancelar</button>
       </div>
-      <div class="modal-content">
-        <h3 class="section-title">Hábitos de hoy</h3>
-        <label class="toggle-row" for="chk-water">
-          <span>💧 Agua (2.5 L)</span>
-          <input type="checkbox" id="chk-water" class="toggle-input">
-          <span class="toggle-switch" aria-hidden="true"></span>
-        </label>
-        <label class="toggle-row" for="chk-fiber">
-          <span>🥦 Fibra (30 g)</span>
-          <input type="checkbox" id="chk-fiber" class="toggle-input">
-          <span class="toggle-switch" aria-hidden="true"></span>
-        </label>
-        <label class="toggle-row" for="chk-nosoda">
-          <span>🚫 Sin refresco</span>
-          <input type="checkbox" id="chk-nosoda" class="toggle-input">
-          <span class="toggle-switch" aria-hidden="true"></span>
-        </label>
+    </form>
+  </dialog>
 
-        <h3 class="section-title">Respaldo</h3>
-        <button id="btn-export-json" class="btn btn-secondary btn-lg" type="button">⬇ Exportar datos (JSON)</button>
-        <label class="btn btn-ghost btn-lg file-label" for="input-import-json">
-          <span>⬆ Importar datos (JSON)</span>
-          <input type="file" id="input-import-json" accept=".json">
-        </label>
-
-        <h3 class="section-title">Zona de peligro</h3>
-        <button id="btn-reset-data" class="btn btn-danger btn-lg" type="button">Borrar todos los datos</button>
+  <dialog id="dialog-alaya-editor" class="sheet" aria-labelledby="alaya-editor-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h2 id="alaya-editor-title" class="sheet-title">Mi plan de comidas</h2>
+    </header>
+    <div class="sheet-body form-stack">
+      <p class="card-text card-text-muted">Escribe aquí lo que te indicó Alaya Nutrición.</p>
+      <label class="field" for="alaya-edit-desayuno">
+        <span class="field-label">🌅 Desayuno</span>
+        <textarea id="alaya-edit-desayuno" class="text-input" rows="3"></textarea>
+      </label>
+      <label class="field" for="alaya-edit-almuerzo">
+        <span class="field-label">☀️ Almuerzo</span>
+        <textarea id="alaya-edit-almuerzo" class="text-input" rows="3"></textarea>
+      </label>
+      <label class="field" for="alaya-edit-cena">
+        <span class="field-label">🌙 Cena</span>
+        <textarea id="alaya-edit-cena" class="text-input" rows="3"></textarea>
+      </label>
+      <div class="sheet-actions">
+        <button id="btn-save-alaya" class="btn btn-primary btn-xl btn-block" type="button">Guardar plan</button>
+        <button id="btn-close-alaya-editor" class="btn btn-ghost btn-lg btn-block" type="button">Cerrar</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
+  <dialog id="dialog-install-guide" class="sheet" aria-labelledby="install-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h2 id="install-title" class="sheet-title">Instalar en mi teléfono</h2>
+    </header>
+    <div class="sheet-body">
+      <p class="card-text card-text-muted">Así la app queda en tu pantalla de inicio y funciona sin internet.</p>
+
+      <article class="card install-card">
+        <h3 class="card-heading">🍎 iPhone (Safari)</h3>
+        <ol class="install-steps">
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><polyline points="8 7 12 3 16 7"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+            </span>
+            <span>Toca el botón <strong>Compartir</strong>, el cuadrado con la flecha hacia arriba.</span>
+          </li>
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            </span>
+            <span>Elige <strong>Agregar a pantalla de inicio</strong>.</span>
+          </li>
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
+            <span>Toca <strong>Agregar</strong>. ¡Listo! Ya tienes el ícono.</span>
+          </li>
+        </ol>
+      </article>
+
+      <article class="card install-card">
+        <h3 class="card-heading">🤖 Android (Chrome)</h3>
+        <ol class="install-steps">
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+            </span>
+            <span>Toca los <strong>tres puntos</strong> de arriba a la derecha.</span>
+          </li>
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M5 21h14"/></svg>
+            </span>
+            <span>Elige <strong>Instalar aplicación</strong> o <strong>Agregar a pantalla de inicio</strong>.</span>
+          </li>
+          <li>
+            <span class="install-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
+            <span>Confirma con <strong>Instalar</strong>. ¡Listo!</span>
+          </li>
+        </ol>
+      </article>
+
+      <div class="sheet-actions">
+        <button id="btn-close-install-guide" class="btn btn-primary btn-xl btn-block" type="button">Entendido</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-exit-confirm" class="sheet sheet-compact" aria-labelledby="exit-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h2 id="exit-title" class="sheet-title">¿Quieres salir ahora?</h2>
+    </header>
+    <div class="sheet-body">
+      <p class="card-text">No pasa nada. Lo que hiciste hasta aquí cuenta y puedes volver cuando quieras.</p>
+      <div class="sheet-actions">
+        <button id="btn-cancel-exit" class="btn btn-primary btn-xl btn-block" type="button">Seguir entrenando</button>
+        <button id="btn-confirm-exit" class="btn btn-ghost btn-lg btn-block" type="button">Salir por hoy</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="db-store.js"></script>
   <script src="database.js"></script>
-  <script src="audio-haptics.js"></script>
+  <script src="voice-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

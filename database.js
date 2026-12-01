@@ -1,1035 +1,972 @@
 (function (global) {
   'use strict';
 
-  const NOMINAL_PLATE_LB = 12.5;
-  const NOMINAL_PLATE_KG = 5.67;
-
-  const PULLEY_RATIOS = {
-    high_pulley: {
-      id: 'high_pulley',
-      label: 'Polea Alta (1:1)',
-      ratio: 1.0,
-      description: 'Tracción directa 1:1 para jalones, face pulls y tríceps.'
-    },
-    chest_press: {
-      id: 'chest_press',
-      label: 'Press Sentado (1.5:1)',
-      ratio: 1.5,
-      description: 'Brazo de palanca multiplicador 1.5:1 en press de pecho.'
-    },
-    pec_deck: {
-      id: 'pec_deck',
-      label: 'Pec Deck (1:1)',
-      ratio: 1.0,
-      description: 'Leva simétrica 1:1 para aducción horizontal pectoral.'
-    },
-    low_pulley: {
-      id: 'low_pulley',
-      label: 'Polea Baja (1:1)',
-      ratio: 1.0,
-      description: 'Cable inferior 1:1 para remo sentado, bíceps y remo al mentón.'
-    },
-    leg_ext_curl: {
-      id: 'leg_ext_curl',
-      label: 'Extensión / Curl Pierna (1:1)',
-      ratio: 1.0,
-      description: 'Rodillo inferior 1:1 para cuádriceps e isquiosurales.'
-    }
-  };
-
-  const GOLD_GYM_PLATES = Array.from({ length: 10 }, function (_, idx) {
-    const plateNumber = idx + 1;
-    const nominalLb = Number((plateNumber * NOMINAL_PLATE_LB).toFixed(1));
-    const nominalKg = Number((plateNumber * NOMINAL_PLATE_KG).toFixed(1));
-    return {
-      plate: plateNumber,
-      nominalLb: nominalLb,
-      nominalKg: nominalKg,
-      effectiveKg: {
-        high_pulley: Number((plateNumber * NOMINAL_PLATE_KG * PULLEY_RATIOS.high_pulley.ratio).toFixed(1)),
-        chest_press: Number((plateNumber * NOMINAL_PLATE_KG * PULLEY_RATIOS.chest_press.ratio).toFixed(1)),
-        pec_deck: Number((plateNumber * NOMINAL_PLATE_KG * PULLEY_RATIOS.pec_deck.ratio).toFixed(1)),
-        low_pulley: Number((plateNumber * NOMINAL_PLATE_KG * PULLEY_RATIOS.low_pulley.ratio).toFixed(1)),
-        leg_ext_curl: Number((plateNumber * NOMINAL_PLATE_KG * PULLEY_RATIOS.leg_ext_curl.ratio).toFixed(1))
-      }
-    };
-  });
-
-  function getEffectiveWeightKg(plateCount, pulleyType) {
-    const clamped = Math.max(1, Math.min(10, Math.round(Number(plateCount) || 1)));
-    const station = PULLEY_RATIOS[pulleyType] ? pulleyType : 'high_pulley';
-    const entry = GOLD_GYM_PLATES[clamped - 1];
-    return entry ? entry.effectiveKg[station] : Number((clamped * NOMINAL_PLATE_KG).toFixed(1));
-  }
-
-  function getPlateForEffectiveKg(weightKg, pulleyType) {
-    const station = PULLEY_RATIOS[pulleyType] ? pulleyType : 'high_pulley';
-    const ratio = PULLEY_RATIOS[station].ratio;
-    const rawPlate = Math.round(Number(weightKg) / (NOMINAL_PLATE_KG * ratio));
-    return Math.max(1, Math.min(10, rawPlate || 1));
-  }
-
-  const CALISTHENICS_PHASES = [
-    {
-      phase: 0,
-      name: 'Fase 0: Jalón pesado / Press sentado',
-      pullTarget: 'Jalón al pecho en Multifuerza Gold\'s Gym (Placas 6 a 8, 34.0 - 45.4 kg, tempo 3-1-1-1)',
-      pushTarget: 'Press sentado en Multifuerza Gold\'s Gym (Placas 5 a 7, 42.5 - 59.5 kg, tempo 3-1-1-0)',
-      unlockCriteria: 'Completar 3x10 con depresión escapular limpia y RPE <= En el Punto en 2 sesiones seguidas.'
-    },
-    {
-      phase: 1,
-      name: 'Fase 1: Remos invertidos talón en suelo / Fondos pies en peldaño',
-      pullTarget: 'Remo invertido o tracción asistida apoyando pies en peldaños de Training Station 900 (3x10)',
-      pushTarget: 'Fondos en paralelas con punta de pies apoyada en peldaño inferior de Training Station 900 (3x10)',
-      unlockCriteria: 'Control total del torso sin encoger hombros durante 3 series de 10 repeticiones.'
-    },
-    {
-      phase: 2,
-      name: 'Fase 2: Negativas excéntricas 5s con peldaño tempo 5-0-0-1',
-      pullTarget: 'Subir usando los peldaños de Training Station 900 y bajar en 5 segundos exactos (4x5, tempo 5-0-0-1)',
-      pushTarget: 'Subir con peldaño a bloqueo en paralelas y descender en 5 segundos hasta 90° de codo (4x6, tempo 5-0-0-1)',
-      unlockCriteria: 'Mantener velocidad de bajada uniforme de 5 segundos sin caída brusca en el tramo final.'
-    },
-    {
-      phase: 3,
-      name: 'Fase 3: Isometrías 90° y tope 15-20s',
-      pullTarget: 'Sostén isométrico con barbilla sobre barra (15-20s) + pausa a 90° de flexión de codo en TS 900',
-      pushTarget: 'Soporte activo en paralelas con depresión escapular (20s) + isometría a 90° en fondo (15s)',
-      unlockCriteria: 'Sostener 20 segundos limpios sin temblor cervical ni pérdida de retracción escapular.'
-    },
-    {
-      phase: 4,
-      name: 'Fase 4: Dominadas y fondos limpios',
-      pullTarget: 'Dominadas estrictas desde colgado activo en Training Station 900 sin kipping (3x6-10, tempo 2-1-1-1)',
-      pushTarget: 'Fondos estrictos en paralelas de Training Station 900 con ligera inclinación pectoral (3x8-12, tempo 2-1-1-0)',
-      unlockCriteria: 'Rango completo con 1 segundo de pausa en máxima contracción.'
-    }
+  const CATEGORIES = [
+    { id: 'todos', label: 'Todos' },
+    { id: 'movilidad', label: 'Movilidad' },
+    { id: 'pierna', label: 'Piernas y Cadera' },
+    { id: 'espalda', label: 'Espalda' },
+    { id: 'pecho', label: 'Pecho' },
+    { id: 'brazos_hombros', label: 'Hombros y Brazos' },
+    { id: 'abdomen', label: 'Abdomen' },
+    { id: 'cardio', label: 'Caminadora' },
+    { id: 'estiramiento', label: 'Estiramiento' }
   ];
 
+  // Catálogo completo mapeando los 48 archivos reales en ./assets/exercises/ (case-sensitive)
   const EXERCISES = [
-    // ESPALDA (ESP_01 a ESP_06)
+    // 1. angeles-pared.jpg
     {
-      id: 'ESP_01',
-      name: 'Jalón al Pecho Prono en Polea Alta',
-      category: 'ESP',
-      muscle: 'Dorsal Ancho y Redondo Mayor',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Alta)',
-      pulleyRatio: 'high_pulley',
-      defaultWeight: 34.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-0-1-1',
-      restSeconds: 90,
-      cues: [
-        'Inicia cada repetición deprimiendo las escápulas antes de flexionar los codos.',
-        'Tracciona la barra hacia la clavícula proyectando el esternón hacia arriba.',
-        'Sostén 1 segundo abajo apretando axilas y regresa en 3 segundos controlados.'
-      ],
-      commonMistake: 'Tirar con los bíceps encogiendo los trapecios o columpiar el torso hacia atrás.',
-      svgType: 'pulley_pull',
-      isCompound: true,
-      alternatives: ['ESP_02', 'ESP_04']
-    },
-    {
-      id: 'ESP_02',
-      name: 'Jalón Agarre Cerrado Supino en Polea Alta',
-      category: 'ESP',
-      muscle: 'Dorsal Inferior y Bíceps Braquial',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Alta)',
-      pulleyRatio: 'high_pulley',
-      defaultWeight: 34.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-0-1-1',
-      restSeconds: 90,
-      cues: [
-        'Agarra la barra con palmas hacia ti al ancho de los hombros.',
-        'Lleva los codos pegados a las costillas apuntando directo hacia las caderas.',
-        'Estira el dorsal por completo arriba sin perder la estabilidad del hombro.'
-      ],
-      commonMistake: 'Acortar el recorrido superior o despegar los glúteos del asiento.',
-      svgType: 'pulley_pull',
-      isCompound: true,
-      alternatives: ['ESP_01', 'ESP_03']
-    },
-    {
-      id: 'ESP_03',
-      name: 'Remo Sentado en Polea Baja',
-      category: 'ESP',
-      muscle: 'Romboides, Trapecio Medio y Dorsal',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Baja)',
-      pulleyRatio: 'low_pulley',
-      defaultWeight: 34.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '2-1-1-1',
-      restSeconds: 90,
-      cues: [
-        'Apoya los pies firmes, rodillas semiflexionadas y columna neutra vertical.',
-        'Lleva el maneral hacia el abdomen bajo juntando las escápulas 1 segundo.',
-        'Controla el retorno sin redondear la zona lumbar.'
-      ],
-      commonMistake: 'Usar inercia lumbar balanceando el tronco adelante y atrás.',
-      svgType: 'low_row',
-      isCompound: true,
-      alternatives: ['ESP_05', 'ESP_06']
-    },
-    {
-      id: 'ESP_04',
-      name: 'Dominadas Progresivas / Negativas 5s',
-      category: 'ESP',
-      muscle: 'Dorsal Ancho, Core y Escápulas',
-      equipment: 'Training Station 900',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'fase',
-      defaultReps: 6,
-      minReps: 5,
-      maxReps: 8,
-      defaultSets: 3,
-      tempo: '5-0-0-1',
-      restSeconds: 105,
-      cues: [
-        'Sube asistido con los peldaños de la Training Station 900 hasta pasar la barbilla.',
-        'Activa abdomen y glúteos en bloque rígido antes de soltar los pies del peldaño.',
-        'Desciende en 5 segundos uniformes hasta extensión completa de brazos.'
-      ],
-      commonMistake: 'Dejarse caer en la segunda mitad del recorrido o adelantar el mentón.',
-      svgType: 'calisthenics_pull',
-      isCompound: true,
-      alternatives: ['ESP_01', 'ESP_02']
-    },
-    {
-      id: 'ESP_05',
-      name: 'Remo Inclinado con Barra Sportiva',
-      category: 'ESP',
-      muscle: 'Espalda Alta, Dorsal y Erectores Espinales',
-      equipment: 'Barra recta Sportiva + 2 discos 10kg',
-      pulleyRatio: null,
-      defaultWeight: 28.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 90,
-      cues: [
-        'Haz bisagra de cadera a 45° manteniendo la espalda plana y abdomen firme.',
-        'Tracciona la barra hacia el ombligo rozando los muslos.',
-        'Pausa 1 segundo arriba apretando omóplatos y baja sin perder la bisagra.'
-      ],
-      commonMistake: 'Incorporar el torso a mitad de la serie convirtiendo el remo en encogimiento.',
-      svgType: 'barbell_hinge',
-      isCompound: true,
-      alternatives: ['ESP_03', 'ESP_06']
-    },
-    {
-      id: 'ESP_06',
-      name: 'Remo Unilateral con Mancuerna Ajustable',
-      category: 'ESP',
-      muscle: 'Dorsal Ancho y Estabilizadores Oblicuos',
-      equipment: 'Mancuerna ajustable 10kg + Training Station 900',
-      pulleyRatio: null,
-      defaultWeight: 10.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 75,
-      cues: [
-        'Apoya la mano libre en la estructura de la Training Station 900 con torso paralelo.',
-        'Tracciona en arco llevando la mancuerna hacia el bolsillo de la cadera.',
-        'Evita rotar el tronco; mantén ambos hombros cuadrados respecto al suelo.'
-      ],
-      commonMistake: 'Llevar la mancuerna hacia el hombro en lugar de hacia la cadera.',
-      svgType: 'dumbbell_row',
-      isCompound: true,
-      alternatives: ['ESP_03', 'ESP_05']
-    },
-
-    // PECHO (PEC_01 a PEC_04)
-    {
-      id: 'PEC_01',
-      name: 'Press de Pecho Sentado en Multifuerza',
-      category: 'PEC',
-      muscle: 'Pectoral Mayor, Deltoides Anterior y Tríceps',
-      equipment: 'Multifuerza Gold\'s Gym (Press Sentado 1.5:1)',
-      pulleyRatio: 'chest_press',
-      defaultWeight: 42.5,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-0-1-0',
-      restSeconds: 90,
-      cues: [
-        'Retrae y deprime las escápulas contra el respaldo antes de empujar.',
-        'Mantén los codos a 45°-60° del torso para proteger el espacio subacromial.',
-        'Empuja potente y regresa en 3 segundos sin que las placas choquen.'
-      ],
-      commonMistake: 'Despegar los hombros del respaldo al final del empuje o abrir codos a 90°.',
-      svgType: 'machine_press',
-      isCompound: true,
-      alternatives: ['PEC_02', 'PEC_04']
-    },
-    {
-      id: 'PEC_02',
-      name: 'Fondos en Paralelas Progresivos',
-      category: 'PEC',
-      muscle: 'Pectoral Inferior, Tríceps y Cintura Escapular',
-      equipment: 'Training Station 900 (Paralelas)',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'fase',
+      id: 'mov_angeles_pared',
+      name: 'Ángeles de espalda apoyado en la pared',
+      category: 'movilidad',
+      muscle: 'Hombros y postura erguida',
+      equipment: 'Pared libre',
+      mediaUrl: './assets/exercises/angeles-pared.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 40,
+      defaultSets: 1,
       defaultReps: 8,
-      minReps: 6,
-      maxReps: 10,
-      defaultSets: 3,
-      tempo: '3-1-1-0',
-      restSeconds: 105,
-      cues: [
-        'Sujeta las barras paralelas de la Training Station 900 con muñecas neutras.',
-        'Inclina ligeramente el torso hacia adelante y baja controlado hasta 90° de codo.',
-        'Usa apoyo puntual en peldaño o negativa de 5s según tu fase de calistenia actual.'
-      ],
-      commonMistake: 'Hundir el cuello entre los hombros o bajar más allá de tu movilidad activa.',
-      svgType: 'calisthenics_dip',
-      isCompound: true,
-      alternatives: ['PEC_01', 'PEC_04']
+      restSeconds: 20,
+      loadHint: 'Movimiento suave con tu propio cuerpo',
+      cues: 'Apoya espalda y cabeza en la pared. Desliza los brazos hacia arriba despacio respirando profundo.',
+      softAlternativeId: 'est_pecho_hombro'
     },
+    // 2. caminadora-calentamiento.jpeg
     {
-      id: 'PEC_03',
-      name: 'Aperturas en Pec Deck',
-      category: 'PEC',
-      muscle: 'Pectoral Mayor (Aducción Horizontal)',
-      equipment: 'Multifuerza Gold\'s Gym (Pec Deck)',
-      pulleyRatio: 'pec_deck',
-      defaultWeight: 22.7,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-1-1-2',
-      restSeconds: 75,
-      cues: [
-        'Apoya antebrazos o manos en los brazos del Pec Deck con pecho alto.',
-        'Imagina abrazar un árbol juntando los codos al centro y sostén 2 segundos.',
-        'Abre solo hasta la línea del torso sin forzar la cápsula anterior del hombro.'
-      ],
-      commonMistake: 'Impulsar con los hombros hacia adelante perdiendo el contacto dorsal.',
-      svgType: 'pec_deck',
-      isCompound: false,
-      alternatives: ['PEC_01', 'PEC_04']
-    },
-    {
-      id: 'PEC_04',
-      name: 'Push-ups Controlados en Peldaños / Mat',
-      category: 'PEC',
-      muscle: 'Pectoral Mayor, Serrato Anterior y Core',
-      equipment: 'Training Station 900 + Mat gris',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'bw',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '3-1-1-0',
-      restSeconds: 75,
-      cues: [
-        'Manos en empuñaduras inferiores de la TS 900 o sobre el mat gris en línea de pecho.',
-        'Cuerpo en tabla recta apretando glúteos y abdomen.',
-        'Pausa 1 segundo abajo a 2 cm del apoyo y empuja protractando al final.'
-      ],
-      commonMistake: 'Dejar caer la cadera en hiperextensión lumbar.',
-      svgType: 'pushup',
-      isCompound: true,
-      alternatives: ['PEC_01', 'PEC_02']
-    },
-
-    // HOMBROS (HOM_01 a HOM_05)
-    {
-      id: 'HOM_01',
-      name: 'Press Militar de Pie con Mancuernas Ajustables',
-      category: 'HOM',
-      muscle: 'Deltoides Anterior, Lateral y Tríceps',
-      equipment: '2 mancuernas ajustables (máx 10kg c/u)',
-      pulleyRatio: null,
-      defaultWeight: 8.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 90,
-      cues: [
-        'De pie con pies al ancho de cadera, costillas bajas y glúteos contraídos.',
-        'Empuja las mancuernas en plano escapular (30° hacia adelante) hasta bloqueo vertical.',
-        'Desciende controlado hasta la altura de la barbilla.'
-      ],
-      commonMistake: 'Arquear la espalda baja para compensar la falta de flexión de hombro.',
-      svgType: 'overhead_press',
-      isCompound: true,
-      alternatives: ['HOM_02', 'HOM_05']
-    },
-    {
-      id: 'HOM_02',
-      name: 'Remo al Mentón Agarre Ancho en Polea Baja',
-      category: 'HOM',
-      muscle: 'Deltoides Lateral y Trapecio Superior',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Baja)',
-      pulleyRatio: 'low_pulley',
-      defaultWeight: 22.7,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 75,
-      cues: [
-        'Toma la barra de polea baja con un agarre ligeramente más ancho que los hombros.',
-        'Eleva guiando con los codos hacia afuera y arriba solo hasta la línea del esternón.',
-        'Mantén las muñecas rectas por debajo del nivel de los codos.'
-      ],
-      commonMistake: 'Usar agarre muy cerrado y subir por encima de los hombros provocando pinzamiento.',
-      svgType: 'low_row',
-      isCompound: true,
-      alternatives: ['HOM_01', 'HOM_03']
-    },
-    {
-      id: 'HOM_03',
-      name: 'Elevaciones Laterales Estrictas',
-      category: 'HOM',
-      muscle: 'Deltoides Lateral',
-      equipment: '2 mancuernas 8lb (3.6kg)',
-      pulleyRatio: null,
-      defaultWeight: 3.6,
-      unit: 'kg',
-      defaultReps: 15,
-      minReps: 12,
-      maxReps: 18,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'Inclina el torso 10° adelante y eleva las mancuernas de 8 lb en plano escapular.',
-        'Piensa en lanzar las mancuernas lejos hacia las paredes laterales, no hacia el techo.',
-        'Sostén 1 segundo a la altura del hombro y baja en 2 segundos.'
-      ],
-      commonMistake: 'Impulsar desde las caderas o encoger los trapecios hacia las orejas.',
-      svgType: 'lateral_raise',
-      isCompound: false,
-      alternatives: ['HOM_02', 'HOM_04']
-    },
-    {
-      id: 'HOM_04',
-      name: 'Face Pull / Tracción Escapular en Polea Alta',
-      category: 'HOM',
-      muscle: 'Deltoides Posterior, Infraespinoso y Trapecio Medio',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Alta)',
-      pulleyRatio: 'high_pulley',
-      defaultWeight: 17.0,
-      unit: 'kg',
-      defaultReps: 15,
-      minReps: 12,
-      maxReps: 18,
-      defaultSets: 3,
-      tempo: '2-0-1-2',
-      restSeconds: 60,
-      cues: [
-        'Da un paso atrás frente a la polea alta con torso firme.',
-        'Tracciona hacia la frente rotando externamente los hombros en el punto final.',
-        'Sostén 2 segundos sintiendo la parte posterior de los hombros.'
-      ],
-      commonMistake: 'Adelantar la cabeza para alcanzar la barra en vez de completar la retracción.',
-      svgType: 'pulley_pull',
-      isCompound: false,
-      alternatives: ['HOM_03', 'HOM_05']
-    },
-    {
-      id: 'HOM_05',
-      name: 'Press Halo y Estabilidad Escapular con Kettlebell',
-      category: 'HOM',
-      muscle: 'Manguito Rotador, Deltoides y Core Torácico',
-      equipment: 'Kettlebell 6kg',
-      pulleyRatio: null,
-      defaultWeight: 6.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 14,
-      defaultSets: 3,
-      tempo: '2-0-2-0',
-      restSeconds: 60,
-      cues: [
-        'Sujeta la kettlebell de 6 kg por las asas invertida frente al mentón.',
-        'Dibuja un círculo cerrado alrededor de la cabeza manteniendo las costillas fijas.',
-        'Alterna el sentido de giro en cada repetición con control total.'
-      ],
-      commonMistake: 'Mover el cuello o arquear la zona lumbar mientras la pesa pasa por detrás.',
-      svgType: 'overhead_press',
-      isCompound: false,
-      alternatives: ['HOM_01', 'HOM_04']
-    },
-
-    // PIERNAS (PIE_01 a PIE_06)
-    {
-      id: 'PIE_01',
-      name: 'Peso Muerto Rumano (RDL) con Barra Sportiva',
-      category: 'PIE',
-      muscle: 'Isquiosurales, Glúteo Mayor y Erectores',
-      equipment: 'Barra recta Sportiva + 2 discos 10kg',
-      pulleyRatio: null,
-      defaultWeight: 28.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-1-1-0',
-      restSeconds: 90,
-      cues: [
-        'Despega la barra del suelo con espalda neutra y pies al ancho de caderas.',
-        'Empuja la cadera hacia la pared trasera deslizando la barra pegada a muslos y tibias.',
-        'Detén a mitad de la espinilla (1s pausa) sintiendo máxima tensión en isquios y sube.'
-      ],
-      commonMistake: 'Alejar la barra de las piernas o redondear la columna lumbar por bajar de más.',
-      svgType: 'barbell_hinge',
-      isCompound: true,
-      alternatives: ['PIE_05', 'PIE_06']
-    },
-    {
-      id: 'PIE_02',
-      name: 'Sentadilla Goblet Profunda',
-      category: 'PIE',
-      muscle: 'Cuádriceps, Glúteos y Core Anterior',
-      equipment: 'Mancuerna ajustable 10kg / 2 Kettlebells 6kg',
-      pulleyRatio: null,
-      defaultWeight: 10.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '3-1-1-0',
-      restSeconds: 90,
-      cues: [
-        'Sostén la mancuerna de 10 kg vertical pegada al esternón con codos hacia abajo.',
-        'Desciende en 3 segundos abriendo rodillas en la dirección de las puntas de los pies.',
-        'Pausa 1 segundo en el fondo sin perder la lordosis neutra y empuja el suelo.'
-      ],
-      commonMistake: 'Despegar los talones o dejar que la carga se separe del pecho.',
-      svgType: 'squat',
-      isCompound: true,
-      alternatives: ['PIE_03', 'PIE_04']
-    },
-    {
-      id: 'PIE_03',
-      name: 'Sentadilla Búlgara con Mancuernas Ajustables',
-      category: 'PIE',
-      muscle: 'Cuádriceps, Glúteo Mayor y Medio (Unilateral)',
-      equipment: '2 mancuernas ajustables 10kg + peldaño TS 900',
-      pulleyRatio: null,
-      defaultWeight: 10.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-1-1-0',
-      restSeconds: 90,
-      cues: [
-        'Apoya el empeine trasero en el soporte inferior de la Training Station 900.',
-        'Inclina el torso 15° adelante para reclutar glúteo y cuádriceps simultáneamente.',
-        'Baja vertical en 3 segundos hasta que la rodilla trasera roce el mat gris.'
-      ],
-      commonMistake: 'Colapsar la rodilla delantera hacia adentro (valgo dinámico).',
-      svgType: 'lunge',
-      isCompound: true,
-      alternatives: ['PIE_02', 'PIE_04']
-    },
-    {
-      id: 'PIE_04',
-      name: 'Extensión de Cuádriceps en Multifuerza',
-      category: 'PIE',
-      muscle: 'Cuádriceps (Recto Femoral y Vastos)',
-      equipment: 'Multifuerza Gold\'s Gym (Estación Pierna)',
-      pulleyRatio: 'leg_ext_curl',
-      defaultWeight: 28.4,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-2',
-      restSeconds: 75,
-      cues: [
-        'Alinea la articulación de la rodilla con el eje de giro de la estación.',
-        'Extiende por completo y sostén 2 segundos arriba apretando los cuádriceps.',
-        'Sujétate de los laterales del asiento para mantener la pelvis pegada.'
-      ],
-      commonMistake: 'Patear con impulso balístico sin sostener la contracción final.',
-      svgType: 'leg_machine',
-      isCompound: false,
-      alternatives: ['PIE_02', 'PIE_03']
-    },
-    {
-      id: 'PIE_05',
-      name: 'Curl Femoral de Pie en Estación de Pierna',
-      category: 'PIE',
-      muscle: 'Isquiosurales (Bíceps Femoral y Semitendinoso)',
-      equipment: 'Multifuerza Gold\'s Gym (Estación Pierna)',
-      pulleyRatio: 'leg_ext_curl',
-      defaultWeight: 17.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 75,
-      cues: [
-        'De pie frente al asiento, apoya el muslo contra la almohadilla y el talón bajo el rodillo.',
-        'Flexiona la rodilla llevando el talón hacia el glúteo con pelvis neutra.',
-        'Completa las repeticiones de una pierna y cambia inmediatamente a la otra.'
-      ],
-      commonMistake: 'Arquear la espalda baja o flexionar la cadera para ayudar al movimiento.',
-      svgType: 'leg_machine',
-      isCompound: false,
-      alternatives: ['PIE_01', 'PIE_06']
-    },
-    {
-      id: 'PIE_06',
-      name: 'Puente de Glúteo en Mat con Barra Sportiva',
-      category: 'PIE',
-      muscle: 'Glúteo Mayor e Isquiosurales',
-      equipment: 'Barra recta Sportiva + 2 discos 10kg + Mat gris',
-      pulleyRatio: null,
-      defaultWeight: 28.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-2',
-      restSeconds: 75,
-      cues: [
-        'Tumbado boca arriba en el mat gris, coloca la barra sobre el pliegue de la cadera.',
-        'Empuja desde los talones elevando la pelvis en retroversión hasta alinear rodilla-cadera-hombro.',
-        'Aprieta los glúteos 2 segundos arriba con el mentón ligeramente recogido.'
-      ],
-      commonMistake: 'Empujar con la espalda baja en lugar de realizar retroversión pélvica con glúteos.',
-      svgType: 'hip_bridge',
-      isCompound: true,
-      alternatives: ['PIE_01', 'PIE_05']
-    },
-
-    // BRAZOS (BRA_01 a BRA_04)
-    {
-      id: 'BRA_01',
-      name: 'Extensión de Tríceps (Pushdown) en Polea Alta',
-      category: 'BRA',
-      muscle: 'Tríceps Braquial (Cabeza Lateral y Medial)',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Alta)',
-      pulleyRatio: 'high_pulley',
-      defaultWeight: 22.7,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'Fija los codos pegados a las costillas con ligera inclinación del torso.',
-        'Extiende los antebrazos hasta bloquear el codo durante 1 segundo.',
-        'Sube controlado solo hasta que el antebrazo supere ligeramente los 90°.'
-      ],
-      commonMistake: 'Despegar los codos hacia adelante convirtiendo el ejercicio en un jalón.',
-      svgType: 'pulley_pushdown',
-      isCompound: false,
-      alternatives: ['PEC_02', 'BRA_02']
-    },
-    {
-      id: 'BRA_02',
-      name: 'Curl de Bíceps en Polea Baja',
-      category: 'BRA',
-      muscle: 'Bíceps Braquial (Tensión Constante)',
-      equipment: 'Multifuerza Gold\'s Gym (Polea Baja)',
-      pulleyRatio: 'low_pulley',
-      defaultWeight: 17.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'De pie frente a la polea baja, hombros atrás y codos fijos a los costados.',
-        'Flexiona el codo aprovechando la tensión continua del cable en todo el arco.',
-        'Aprieta el bíceps 1 segundo arriba y desciende en 2 segundos.'
-      ],
-      commonMistake: 'Balancear las caderas para vencer el punto de estancamiento.',
-      svgType: 'bicep_curl',
-      isCompound: false,
-      alternatives: ['BRA_03', 'BRA_04']
-    },
-    {
-      id: 'BRA_03',
-      name: 'Curl de Bíceps Estricto con Barra Sportiva',
-      category: 'BRA',
-      muscle: 'Bíceps Braquial y Braquial Anterior',
-      equipment: 'Barra recta Sportiva + discos',
-      pulleyRatio: null,
-      defaultWeight: 18.0,
-      unit: 'kg',
-      defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 3,
-      tempo: '3-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'Apoya opcionalmente la espalda alta contra el poste de la Training Station 900.',
-        'Sube la barra en arco limpio sin adelantar los hombros.',
-        'Controla la bajada excéntrica en 3 segundos completos.'
-      ],
-      commonMistake: 'Doblar las muñecas o arquear la espalda para terminar la repetición.',
-      svgType: 'bicep_curl',
-      isCompound: false,
-      alternatives: ['BRA_02', 'BRA_04']
-    },
-    {
-      id: 'BRA_04',
-      name: 'Curl Martillo con Mancuernas Ajustables',
-      category: 'BRA',
-      muscle: 'Braquiorradial y Braquial Anterior',
-      equipment: '2 mancuernas ajustables (máx 10kg c/u)',
-      pulleyRatio: null,
-      defaultWeight: 8.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'Mantén las palmas enfrentadas entre sí (agarre neutro) durante todo el recorrido.',
-        'Sube de forma simultánea o controlada manteniendo los hombros deprimidos.',
-        'Pausa 1 segundo arriba para fortalecer codo y antebrazo.'
-      ],
-      commonMistake: 'Acortar la mitad inferior del movimiento sin extender el brazo.',
-      svgType: 'bicep_curl',
-      isCompound: false,
-      alternatives: ['BRA_02', 'BRA_03']
-    },
-
-    // CORE (COR_01 a COR_03)
-    {
-      id: 'COR_01',
-      name: 'Crunch Asistido Controlado en AB Perfect Evolution',
-      category: 'COR',
-      muscle: 'Recto Abdominal Superior y Medio',
-      equipment: 'AB Perfect Evolution + Mat gris',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'bw',
-      defaultReps: 15,
-      minReps: 12,
-      maxReps: 20,
-      defaultSets: 3,
-      tempo: '2-0-1-2',
-      restSeconds: 60,
-      cues: [
-        'Acomoda la espalda en los rodillos del AB Perfect Evolution sobre el mat gris.',
-        'Exhala vaciando las costillas mientras enrollas el tronco vértebra por vértebra.',
-        'Sostén 2 segundos en contracción máxima sin dejar que los resortes te devuelvan de golpe.'
-      ],
-      commonMistake: 'Rebotar con la asistencia de los resortes sin tensión muscular voluntaria.',
-      svgType: 'core_crunch',
-      isCompound: false,
-      alternatives: ['COR_02', 'COR_03']
-    },
-    {
-      id: 'COR_02',
-      name: 'Elevación de Rodillas en Silla Romana',
-      category: 'COR',
-      muscle: 'Recto Abdominal Inferior y Oblicuos',
-      equipment: 'Training Station 900 (Silla Romana)',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'bw',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 3,
-      tempo: '2-0-1-1',
-      restSeconds: 60,
-      cues: [
-        'Apoya antebrazos y espalda firmemente en las almohadillas de la Training Station 900.',
-        'Deprime los hombros lejos de las orejas y eleva las rodillas enrollando la pelvis.',
-        'Baja controlado sin que las piernas oscilen hacia atrás.'
-      ],
-      commonMistake: 'Subir solo hasta 90° usando el psoas sin bascular la pelvis hacia el esternón.',
-      svgType: 'roman_chair',
-      isCompound: true,
-      alternatives: ['COR_01', 'COR_03']
-    },
-    {
-      id: 'COR_03',
-      name: 'Plancha RKC y Dead-Bug Anti-Extensión',
-      category: 'COR',
-      muscle: 'Transverso Abdominal, Glúteos y Oblicuos',
-      equipment: 'Mat gris + Kettlebell 6kg',
-      pulleyRatio: null,
-      defaultWeight: 6.0,
-      unit: 'kg',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 16,
-      defaultSets: 3,
-      tempo: '3-1-1-1',
-      restSeconds: 60,
-      cues: [
-        'Tumbado en el mat gris, sostén la kettlebell de 6 kg sobre el pecho con brazos rectos.',
-        'Aplasta la zona lumbar contra el mat mientras extiendes una pierna a ras del suelo.',
-        'Exhala fuerte durante 3 segundos en máxima extensión y alterna de pierna.'
-      ],
-      commonMistake: 'Permitir que se forme un túnel debajo de la espalda lumbar.',
-      svgType: 'floor_core',
-      isCompound: false,
-      alternatives: ['COR_01', 'COR_02']
-    },
-
-    // CARDIO (CARDIO_01 a CARDIO_03)
-    {
-      id: 'CARDIO_01',
-      name: 'Activación Térmica en Caminadora BH Fitness',
-      category: 'CARDIO',
-      muscle: 'Sistema Cardiovascular y Tobillo-Cadera',
+      id: 'cardio_caminadora_suave',
+      name: 'Caminata suave de entrada en calor',
+      category: 'movilidad',
+      muscle: 'Corazón y articulaciones',
       equipment: 'Caminadora BH Fitness',
-      pulleyRatio: null,
-      defaultWeight: 5.2,
-      unit: 'km/h',
+      mediaUrl: './assets/exercises/caminadora-calentamiento.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: true,
+      isTreadmill: true,
+      treadmillSegments: [
+        { seconds: 60, level: 2, cue: 'Inicia en Nivel 2 con paso tranquilo y hombros sueltos.' },
+        { seconds: 60, level: 3, cue: 'Sube a Nivel 3 acompañando con movimiento natural de brazos.' },
+        { seconds: 60, level: 4, cue: 'Mantén Nivel 4 respirando por la nariz con postura alta.' }
+      ],
+      defaultSeconds: 180,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 25,
+      loadHint: 'Programa P0-MANUAL en niveles enteros 2 a 4',
+      cues: 'Camina erguido mirando al frente sin colgarte de los pasamanos.',
+      softAlternativeId: 'mov_angeles_pared'
+    },
+    // 3. caminadora-hiit.mp4
+    {
+      id: 'cardio_caminadora_intervalos',
+      name: 'Caminata activa por niveles en caminadora',
+      category: 'cardio',
+      muscle: 'Salud del corazón y energía diaria',
+      equipment: 'Caminadora BH Fitness (P0-MANUAL)',
+      mediaUrl: './assets/exercises/caminadora-hiit.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: true,
+      isTreadmill: true,
+      treadmillSegments: [
+        { seconds: 60, level: 3, cue: 'Nivel 3: toma ritmo cómodo y constante.' },
+        { seconds: 60, level: 6, cue: 'Nivel 6: paso alegre activando bien las piernas.' },
+        { seconds: 60, level: 4, cue: 'Nivel 4: recupera el aire sin detener la marcha.' },
+        { seconds: 60, level: 7, cue: 'Nivel 7: marcha firme manteniendo el pecho amplio.' },
+        { seconds: 60, level: 5, cue: 'Nivel 5: ritmo estable y respiración tranquila.' },
+        { seconds: 60, level: 2, cue: 'Nivel 2: baja las pulsaciones poco a poco.' }
+      ],
+      treadmillSegmentsSoft: [
+        { seconds: 60, level: 2, cue: 'Nivel 2: paso suave y seguro.' },
+        { seconds: 60, level: 4, cue: 'Nivel 4: caminata constante sin prisa.' },
+        { seconds: 60, level: 3, cue: 'Nivel 3: respira profundo por la nariz.' },
+        { seconds: 60, level: 4, cue: 'Nivel 4: paso cómodo cuidando tu postura.' },
+        { seconds: 60, level: 2, cue: 'Nivel 2: regreso gradual a la calma.' }
+      ],
+      defaultSeconds: 360,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 40,
+      loadHint: 'Programa P0-MANUAL con niveles enteros de 0 a 14',
+      cues: 'Sigue los avisos de voz 5 segundos antes de cada cambio de nivel entero.',
+      softAlternativeId: 'cardio_caminadora_suave'
+    },
+    // 4. crunch-ab-perfect.jpeg
+    {
+      id: 'abd_encogimiento_asistido',
+      name: 'Abdominales cómodos con soporte de espalda',
+      category: 'abdomen',
+      muscle: 'Abdomen firme cuidando el cuello',
+      equipment: 'Asiento abdominal con soporte y colchoneta',
+      mediaUrl: './assets/exercises/crunch-ab-perfect.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 40,
+      loadHint: 'Asistencia suave de resortes',
+      cues: 'Bota el aire al subir apretando el abdomen y regresa despacio sin dejarte caer.',
+      softAlternativeId: 'abd_plancha_colchoneta'
+    },
+    // 5. curl-femoral-maquina.jpg
+    {
+      id: 'pie_flexion_maquina',
+      name: 'Flexión de pierna hacia atrás en máquina',
+      category: 'pierna',
+      muscle: 'Parte trasera del muslo',
+      equipment: 'Estación inferior de máquina multifuerza',
+      mediaUrl: './assets/exercises/curl-femoral-maquina.jpg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 45,
+      loadHint: 'Placa ligera a moderada en máquina',
+      cues: 'Lleva el talón hacia el glúteo con el tronco firme y baja controlando el peso.',
+      softAlternativeId: 'pie_puente_gluteo'
+    },
+    // 6. curl-martillo-mancuernas.mp4
+    {
+      id: 'bra_flexion_martillo',
+      name: 'Flexión de brazos con mancuernas en agarre neutro',
+      category: 'brazos_hombros',
+      muscle: 'Brazos y firmeza de antebrazos',
+      equipment: 'Par de mancuernas',
+      mediaUrl: './assets/exercises/curl-martillo-mancuernas.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Mancuernas cómodas de 3.6 a 8 kg',
+      cues: 'Con las palmas mirándose entre sí, dobla los codos sin balancear la espalda.',
+      softAlternativeId: 'bra_flexion_apoyado'
+    },
+    // 7. curl-predicador.jpeg
+    {
+      id: 'bra_flexion_apoyado',
+      name: 'Flexión de brazos con codos apoyados en cojín',
+      category: 'brazos_hombros',
+      muscle: 'Frente de los brazos',
+      equipment: 'Cojín de apoyo en máquina o mancuernas',
+      mediaUrl: './assets/exercises/curl-predicador.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Carga suave para cuidar los codos',
+      cues: 'Apoya bien la parte alta de los brazos, sube con calma y estira casi por completo al bajar.',
+      softAlternativeId: 'bra_flexion_martillo'
+    },
+    // 8. descompresion-colgado-barra.jpg
+    {
+      id: 'des_colgado_suave',
+      name: 'Alivio de espalda sujeto de la barra con pies apoyados',
+      category: 'estiramiento',
+      muscle: 'Descompresión de columna y hombros',
+      equipment: 'Barra superior de estación con apoyo en peldaños',
+      mediaUrl: './assets/exercises/descompresion-colgado-barra.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: true,
+      defaultSeconds: 35,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 20,
+      loadHint: 'Deja parte del peso en los pies para sentir alivio cómodo',
+      cues: 'Sujeta la barra, apoya suavemente las puntas de los pies y deja que tu espalda se alargue respirando hondo.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 9. dominadas-negativas.mp4
+    {
+      id: 'esp_bajada_controlada_barra',
+      name: 'Bajada lenta y controlada en barra de estación',
+      category: 'espalda',
+      muscle: 'Espalda alta, brazos y centro',
+      equipment: 'Estación vertical con peldaños',
+      mediaUrl: './assets/exercises/dominadas-negativas.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
       defaultReps: 5,
-      minReps: 5,
-      maxReps: 5,
-      defaultSets: 1,
-      tempo: 'Continuo 5 min',
-      restSeconds: 30,
-      cues: [
-        'Inicia a 4.5 km/h durante el primer minuto soltando hombros y mandíbula.',
-        'Sube progresivamente a 5.2 - 5.8 km/h con braceo natural sin sujetarte del pasamanos.',
-        'Respira por la nariz elevando la temperatura articular para la sesión.'
-      ],
-      commonMistake: 'Caminar colgado de las barras frontales encorvando la columna dorsal.',
-      svgType: 'treadmill',
-      isCompound: true,
-      durationSeconds: 300,
-      alternatives: ['CARDIO_02']
-    },
-    {
-      id: 'CARDIO_02',
-      name: 'Marcha Energética Zona 2 en Caminadora BH Fitness',
-      category: 'CARDIO',
-      muscle: 'Capacidad Aeróbica Mitocondrial (Zona 2)',
-      equipment: 'Caminadora BH Fitness',
-      pulleyRatio: null,
-      defaultWeight: 6.0,
-      unit: 'km/h',
-      defaultReps: 12,
-      minReps: 10,
-      maxReps: 15,
-      defaultSets: 1,
-      tempo: 'Continuo 12 min',
       restSeconds: 60,
-      cues: [
-        'Mantén paso firme entre 5.6 y 6.4 km/h donde puedas hablar en frases cortas.',
-        'Impulsa con el dedo gordo del pie al final de cada zancada activando glúteo.',
-        'Mirada al frente alineando oreja, hombro y cadera.'
-      ],
-      commonMistake: 'Dar zancadas excesivamente largas golpeando fuerte con el talón.',
-      svgType: 'treadmill',
-      isCompound: true,
-      durationSeconds: 720,
-      alternatives: ['CARDIO_01']
+      loadHint: 'Sube usando los escalones y baja despacio',
+      cues: 'Ayúdate con los pies para subir y desciende contando lento con los hombros lejos de las orejas.',
+      softAlternativeId: 'esp_jalon_abierto'
     },
+    // 10. elevacion-rodillas-torre.jpg
     {
-      id: 'CARDIO_03',
-      name: 'Enfriamiento Parasimpático en Caminadora BH Fitness',
-      category: 'CARDIO',
-      muscle: 'Retorno Venoso y Descenso de Frecuencia Cardíaca',
-      equipment: 'Caminadora BH Fitness',
-      pulleyRatio: null,
-      defaultWeight: 3.8,
-      unit: 'km/h',
-      defaultReps: 3,
-      minReps: 3,
-      maxReps: 5,
-      defaultSets: 1,
-      tempo: 'Continuo 3 min',
-      restSeconds: 20,
-      cues: [
-        'Ajusta la caminadora a 3.5 - 4.0 km/h para desacelerar gradualmente.',
-        'Inhala por la nariz en 4 segundos y exhala suave en 6 segundos.',
-        'Deja que las pulsaciones bajen por debajo de 105 lpm antes de bajar.'
-      ],
-      commonMistake: 'Detenerse en seco inmediatamente después del último esfuerzo.',
-      svgType: 'treadmill',
-      isCompound: false,
-      durationSeconds: 180,
-      alternatives: ['POST_03']
-    },
-
-    // POSTURA Y DESCOMPRESIÓN (POST_01 a POST_05)
-    {
-      id: 'POST_01',
-      name: 'Chin-tucks (Retracción Cervical)',
-      category: 'POST',
-      muscle: 'Flexores Cervicales Profundos y Suboccipitales',
-      equipment: 'Training Station 900 / Poste Vertical',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'reps',
+      id: 'abd_rodillas_estacion',
+      name: 'Elevación suave de rodillas con espalda apoyada',
+      category: 'abdomen',
+      muscle: 'Abdomen bajo y cintura estable',
+      equipment: 'Respaldo y apoyabrazos de estación',
+      mediaUrl: './assets/exercises/elevacion-rodillas-torre.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
       defaultReps: 10,
-      minReps: 10,
-      maxReps: 12,
-      defaultSets: 1,
-      tempo: '1-3-1-1',
-      restSeconds: 20,
-      cues: [
-        'De pie con columna erguida, desliza el mentón horizontalmente hacia atrás ("doble papada").',
-        'Sostén 3 segundos sintiendo elongación en la base de la nuca sin inclinar la mirada.',
-        'Corrige la postura de pantalla antes de cargar peso sobre los hombros.'
-      ],
-      commonMistake: 'Mirar hacia el suelo o hacia el techo en vez de deslizar el cráneo horizontal.',
-      svgType: 'posture_neck',
-      isCompound: false,
-      durationSeconds: 60,
-      alternatives: ['POST_02']
+      restSeconds: 50,
+      loadHint: 'Peso propio con espalda bien apoyada',
+      cues: 'Apoya firme los antebrazos y la espalda. Eleva las rodillas hacia el pecho sin balancearte.',
+      softAlternativeId: 'abd_encogimiento_asistido'
     },
+    // 11. elevaciones-laterales.mp4
     {
-      id: 'POST_02',
-      name: 'Cat-Cow (Movilidad Torácica Gato-Camello)',
-      category: 'POST',
-      muscle: 'Columna Torácica, Lumbar y Escápulas',
-      equipment: 'Mat gris',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'reps',
+      id: 'hom_elevacion_lateral',
+      name: 'Elevación lateral de brazos con pesas ligeras',
+      category: 'brazos_hombros',
+      muscle: 'Costado de los hombros',
+      equipment: 'Mancuernas ligeras de 3.6 kg',
+      mediaUrl: './assets/exercises/elevaciones-laterales.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Pesas livianas para movimiento limpio',
+      cues: 'Sube los brazos a los lados hasta la altura de los hombros con codos ligeramente doblados.',
+      softAlternativeId: 'mov_angeles_pared'
+    },
+    // 12. estiramiento-biceps.jpeg
+    {
+      id: 'est_frente_brazo',
+      name: 'Estiramiento amplio de brazos y pecho',
+      category: 'estiramiento',
+      muscle: 'Frente de brazos y muñecas',
+      equipment: 'Pared o poste de estación',
+      mediaUrl: './assets/exercises/estiramiento-biceps.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 30,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Estiramiento suave sin dolor',
+      cues: 'Extiende los brazos con suavidad abriendo el pecho y suelta el aire lento.',
+      softAlternativeId: 'est_pecho_hombro'
+    },
+    // 13. estiramiento-cobra.jpeg
+    {
+      id: 'est_extension_suave',
+      name: 'Estiramiento suave de abdomen boca abajo',
+      category: 'estiramiento',
+      muscle: 'Abdomen y apertura del pecho',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/estiramiento-cobra.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 35,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Apóyate sobre los antebrazos cómodamente',
+      cues: 'Eleva suavemente el pecho apoyando antebrazos en la colchoneta con los hombros abajo.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 14. estiramiento-cuadriceps.jpeg
+    {
+      id: 'est_muslo_frontal',
+      name: 'Estiramiento de muslo de pie con mano en apoyo',
+      category: 'estiramiento',
+      muscle: 'Parte frontal del muslo',
+      equipment: 'Apoyo seguro en estación o pared',
+      mediaUrl: './assets/exercises/estiramiento-cuadriceps.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 25,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Sujétate siempre para mantener equilibrio',
+      cues: 'Sostén tu pie atrás manteniendo las dos rodillas juntas y la espalda derecha.',
+      softAlternativeId: 'est_piernas_pared'
+    },
+    // 15. estiramiento-cuello.jpg
+    {
+      id: 'est_cuello',
+      name: 'Estiramiento lateral suave de cuello y hombros',
+      category: 'estiramiento',
+      muscle: 'Cuello y alivio de tensión diaria',
+      equipment: 'De pie o sentado cómodo',
+      mediaUrl: './assets/exercises/estiramiento-cuello.jpg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 25,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Sin jalar fuerte la cabeza',
+      cues: 'Inclina la oreja hacia el hombro dejando caer el brazo contrario bien relajado.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 16. estiramiento-cuello-chin-tuck.jpeg
+    {
+      id: 'mov_cuello_alineado',
+      name: 'Alineación suave de cuello y postura alta',
+      category: 'movilidad',
+      muscle: 'Cuello profundo y nuca',
+      equipment: 'De pie o frente a pared',
+      mediaUrl: './assets/exercises/estiramiento-cuello-chin-tuck.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 35,
+      defaultSets: 1,
+      defaultReps: 8,
+      restSeconds: 15,
+      loadHint: 'Movimiento corto y gentil',
+      cues: 'Lleva suavemente la barbilla hacia atrás alargando la nuca durante 3 segundos y relaja.',
+      softAlternativeId: 'est_cuello'
+    },
+    // 17. estiramiento-espalda-psoas.jpeg
+    {
+      id: 'est_cadera_adelante',
+      name: 'Estiramiento de cadera con rodilla en colchoneta',
+      category: 'estiramiento',
+      muscle: 'Cadera frontal y descanso lumbar',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/estiramiento-espalda-psoas.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 30,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Coloca la rodilla sobre la colchoneta acolchada',
+      cues: 'Adelanta suavemente la pelvis con el tronco erguido sintiendo alivio al frente de la cadera.',
+      softAlternativeId: 'est_gluteo_acostado'
+    },
+    // 18. estiramiento-gluteo-piriforme.jpeg
+    {
+      id: 'est_gluteo_acostado',
+      name: 'Estiramiento de glúteo y cadera boca arriba',
+      category: 'estiramiento',
+      muscle: 'Glúteos y espalda baja',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/estiramiento-gluteo-piriforme.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 30,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Cabeza descansando sobre la colchoneta',
+      cues: 'Cruza un tobillo sobre la rodilla opuesta y acerca el muslo con suavidad mientras exhalas.',
+      softAlternativeId: 'est_piernas_pared'
+    },
+    // 19. estiramiento-isquiotibiales.jpg
+    {
+      id: 'est_muslo_trasero',
+      name: 'Estiramiento suave de la parte trasera de la pierna',
+      category: 'estiramiento',
+      muscle: 'Parte posterior del muslo',
+      equipment: 'Colchoneta o silla firme',
+      mediaUrl: './assets/exercises/estiramiento-isquiotibiales.jpg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 30,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Mantén la espalda alargada sin forzar',
+      cues: 'Extiende una pierna al frente e inclina un poco el pecho hacia adelante respirando calmado.',
+      softAlternativeId: 'est_piernas_pared'
+    },
+    // 20. estiramiento-pantorrillas.jpeg
+    {
+      id: 'est_pantorrillas',
+      name: 'Estiramiento de pantorrillas y tobillos en pared',
+      category: 'estiramiento',
+      muscle: 'Pantorrillas y descanso de pies',
+      equipment: 'Pared o columna de estación',
+      mediaUrl: './assets/exercises/estiramiento-pantorrillas.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 25,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Talón trasero pegado al piso',
+      cues: 'Apoya las manos al frente, da un paso atrás y mantén el talón en el suelo sintiendo alivio en la pantorrilla.',
+      softAlternativeId: 'est_piernas_pared'
+    },
+    // 21. estiramiento-pecho-hombro.jpeg
+    {
+      id: 'est_pecho_hombro',
+      name: 'Apertura de pecho apoyando el brazo en marco',
+      category: 'estiramiento',
+      muscle: 'Pecho y hombros abiertos',
+      equipment: 'Columna de estación o pared',
+      mediaUrl: './assets/exercises/estiramiento-pecho-hombro.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 25,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Giro muy suave del tronco',
+      cues: 'Apoya el antebrazo en la estructura y abre el pecho despacio respirando amplio.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 22. estiramiento-triceps-hombro.jpeg
+    {
+      id: 'est_brazo_hombro',
+      name: 'Estiramiento suave de brazo y hombro',
+      category: 'estiramiento',
+      muscle: 'Parte trasera del brazo y hombro',
+      equipment: 'De pie o sentado',
+      mediaUrl: './assets/exercises/estiramiento-triceps-hombro.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 25,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Mantén el cuello libre y recto',
+      cues: 'Lleva tu mano detrás del hombro y acompaña el codo con suavidad.',
+      softAlternativeId: 'est_pecho_hombro'
+    },
+    // 23. extension-cuadriceps.jpeg
+    {
+      id: 'pie_extension_maquina',
+      name: 'Extensión de piernas sentado en máquina',
+      category: 'pierna',
+      muscle: 'Frente de los muslos y firmeza de rodilla',
+      equipment: 'Estación de piernas en máquina multifuerza',
+      mediaUrl: './assets/exercises/extension-cuadriceps.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 50,
+      loadHint: 'Placa cómoda que permita estirar completo',
+      cues: 'Extiende las piernas hacia arriba sosteniendo 1 segundo y baja sin soltar el peso de golpe.',
+      softAlternativeId: 'pie_sentadilla_silla'
+    },
+    // 24. extension-triceps-polea.mp4
+    {
+      id: 'bra_extension_polea',
+      name: 'Empuje hacia abajo en polea alta para brazos',
+      category: 'brazos_hombros',
+      muscle: 'Parte trasera de los brazos',
+      equipment: 'Polea alta de máquina multifuerza',
+      mediaUrl: './assets/exercises/extension-triceps-polea.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Placa ligera a media con codos pegados al cuerpo',
+      cues: 'Mantén los codos fijos a los costados y estira los brazos por completo hacia abajo.',
+      softAlternativeId: 'bra_extension_suelo'
+    },
+    // 25. face-pull-polea-alta.jpeg
+    {
+      id: 'hom_jalon_rostro',
+      name: 'Tracción alta hacia la frente para buena postura',
+      category: 'brazos_hombros',
+      muscle: 'Hombros posteriores y espalda alta',
+      equipment: 'Polea alta de máquina multifuerza',
+      mediaUrl: './assets/exercises/face-pull-polea-alta.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Placa liviana priorizando juntar omóplatos',
+      cues: 'Lleva el agarre hacia la frente separando los codos y abriendo el pecho.',
+      softAlternativeId: 'mov_angeles_pared'
+    },
+    // 26. Fondos-torre.jpg
+    {
+      id: 'pec_apoyo_paralelas',
+      name: 'Empuje en barras paralelas con apoyo de pies',
+      category: 'pecho',
+      muscle: 'Pecho, hombros y brazos firmes',
+      equipment: 'Barras paralelas de estación con peldaños',
+      mediaUrl: './assets/exercises/Fondos-torre.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 8,
+      restSeconds: 60,
+      loadHint: 'Apoya las puntas de los pies en el peldaño si necesitas ayuda',
+      cues: 'Baja solo hasta donde tus hombros se sientan cómodos y empuja firme hacia arriba.',
+      softAlternativeId: 'pec_empuje_sentado'
+    },
+    // 27. jalon-polea-alta-prono.mp4
+    {
+      id: 'esp_jalon_abierto',
+      name: 'Jalón al pecho sentado en polea alta',
+      category: 'espalda',
+      muscle: 'Espalda amplia y postura derecha',
+      equipment: 'Polea alta de máquina multifuerza',
+      mediaUrl: './assets/exercises/jalon-polea-alta-prono.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
       defaultReps: 10,
-      minReps: 8,
-      maxReps: 12,
-      defaultSets: 1,
-      tempo: '2-2-2-2',
-      restSeconds: 20,
-      cues: [
-        'En cuadrupedia sobre el mat gris, manos bajo hombros y rodillas bajo caderas.',
-        'Exhala empujando el suelo y arqueando la espalda alta hacia el techo 2 segundos.',
-        'Inhala abriendo el esternón al frente y movilizando la columna torácica.'
-      ],
-      commonMistake: 'Mover únicamente el cuello sin articular las vértebras dorsales.',
-      svgType: 'posture_catcow',
-      isCompound: false,
-      durationSeconds: 75,
-      alternatives: ['POST_01']
+      restSeconds: 55,
+      loadHint: 'Placa cómoda que puedas bajar al pecho sin balancearte',
+      cues: 'Saca pecho, baja los hombros y lleva la barra hacia la parte alta del pecho con suavidad.',
+      softAlternativeId: 'esp_remo_sentado'
     },
+    // 28. jalon-polea-alta-supino.mp4
     {
-      id: 'POST_03',
-      name: 'Dead Hang en Training Station 900',
-      category: 'POST',
-      muscle: 'Descompresión Intervertebral, Dorsal y Agarre',
-      equipment: 'Training Station 900 (Barra Dominadas)',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'seg',
-      defaultReps: 30,
-      minReps: 20,
-      maxReps: 45,
-      defaultSets: 1,
-      tempo: 'Isométrico 30s',
-      restSeconds: 30,
-      cues: [
-        'Sujeta la barra superior de la Training Station 900 y apoya suavemente la punta de los pies si lo necesitas.',
-        'Relaja el abdomen bajo y deja que el peso de la pelvis descomprima las vértebras lumbares.',
-        'Respira profundo hacia las costillas posteriores durante 30 segundos.'
-      ],
-      commonMistake: 'Contener la respiración o soltarse saltando bruscamente al suelo.',
-      svgType: 'posture_hang',
-      isCompound: false,
-      durationSeconds: 45,
-      alternatives: ['POST_04']
+      id: 'esp_jalon_cerrado',
+      name: 'Jalón al pecho con palmas mirando hacia ti',
+      category: 'espalda',
+      muscle: 'Espalda media y frente de los brazos',
+      equipment: 'Polea alta de máquina multifuerza',
+      mediaUrl: './assets/exercises/jalon-polea-alta-supino.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 55,
+      loadHint: 'Agarre al ancho de tus hombros',
+      cues: 'Baja los codos pegados al cuerpo hacia las costillas y regresa estirando los brazos con calma.',
+      softAlternativeId: 'esp_remo_sentado'
     },
+    // 29. mariposa-pec-deck.jpeg
     {
-      id: 'POST_04',
-      name: 'Estiramiento Pectoral y Escapular en TS 900',
-      category: 'POST',
-      muscle: 'Pectoral Menor, Mayor y Fascia Anterior',
-      equipment: 'Training Station 900 (Columnas Verticales)',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'seg',
-      defaultReps: 30,
-      minReps: 30,
-      maxReps: 45,
-      defaultSets: 1,
-      tempo: 'Isométrico 30s/lado',
-      restSeconds: 20,
-      cues: [
-        'Apoya el antebrazo a 90° contra la columna vertical de la Training Station 900.',
-        'Adelanta el pie del mismo lado e inclina suavemente el esternón al frente.',
-        'Mantén las costillas bajas para abrir el pectoral menor y revertir hombros redondeados.'
-      ],
-      commonMistake: 'Empujar la cabeza hacia adelante mientras se estira el hombro.',
-      svgType: 'posture_chest',
-      isCompound: false,
-      durationSeconds: 60,
-      alternatives: ['POST_03']
+      id: 'pec_mariposa_sentado',
+      name: 'Cierre de brazos sentado en máquina de pecho',
+      category: 'pecho',
+      muscle: 'Pecho tonificado',
+      equipment: 'Brazos laterales de máquina multifuerza',
+      mediaUrl: './assets/exercises/mariposa-pec-deck.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 50,
+      loadHint: 'Placa suave a moderada',
+      cues: 'Con la espalda bien apoyada, junta los brazos al centro como dando un abrazo amplio.',
+      softAlternativeId: 'pec_empuje_suelo'
     },
+    // 30. movilidad-gato-vaca.jpeg
     {
-      id: 'POST_05',
-      name: 'Estiramiento Psoas e Isquios en Mat',
-      category: 'POST',
-      muscle: 'Psoas Ilíaco, Recto Femoral e Isquiosurales',
-      equipment: 'Mat gris',
-      pulleyRatio: null,
-      defaultWeight: 0,
-      unit: 'seg',
-      defaultReps: 30,
-      minReps: 30,
-      maxReps: 45,
+      id: 'mov_gato_vaca',
+      name: 'Movilidad suave de columna sobre colchoneta',
+      category: 'movilidad',
+      muscle: 'Espalda flexible y cintura libre',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/movilidad-gato-vaca.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 45,
       defaultSets: 1,
-      tempo: 'Isométrico 30s/lado',
+      defaultReps: 8,
       restSeconds: 20,
-      cues: [
-        'En posición de caballero sobre el mat gris, contrae el glúteo de la pierna trasera en retroversión.',
-        'Desplaza la cadera 3 cm adelante sintiendo liberación profunda en el psoas (30s).',
-        'Extiende luego la rodilla delantera con espalda recta para elongar isquiosurales.'
-      ],
-      commonMistake: 'Hiperextender la columna lumbar en lugar de contraer el glúteo trasero.',
-      svgType: 'posture_hip',
-      isCompound: false,
-      durationSeconds: 60,
-      alternatives: ['POST_02']
+      loadHint: 'Sobre manos y rodillas a tu propio ritmo',
+      cues: 'Bota el aire redondeando suave la espalda hacia arriba y toma aire abriendo el pecho al frente.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 31. pajaros-posteriores.mp4
+    {
+      id: 'hom_apertura_posterior',
+      name: 'Aperturas suaves inclinado para espalda alta',
+      category: 'brazos_hombros',
+      muscle: 'Hombros posteriores y cuello descansado',
+      equipment: 'Mancuernas ligeras de 3.6 kg',
+      mediaUrl: './assets/exercises/pajaros-posteriores.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Pesas livianas de 3.6 kg',
+      cues: 'Inclina un poco el tronco con espalda recta y abre los brazos a los lados juntando omóplatos.',
+      softAlternativeId: 'hom_jalon_rostro'
+    },
+    // 32. peso-muerto-rumano.mp4
+    {
+      id: 'pie_bisagra_cadera',
+      name: 'Inclinación de cadera con pesas rozando los muslos',
+      category: 'pierna',
+      muscle: 'Parte trasera de piernas y glúteos',
+      equipment: 'Barra o par de mancuernas',
+      mediaUrl: './assets/exercises/peso-muerto-rumano.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 60,
+      loadHint: 'Mancuernas de 6 a 10 kg o barra cómoda',
+      cues: 'Lleva la cadera hacia atrás con rodillas semidobladas y espalda derechita hasta mitad de espinilla.',
+      softAlternativeId: 'pie_puente_gluteo'
+    },
+    // 33. piernas-en-pared.jpg
+    {
+      id: 'est_piernas_pared',
+      name: 'Descanso reparador con piernas elevadas en la pared',
+      category: 'estiramiento',
+      muscle: 'Circulación de piernas y calma profunda',
+      equipment: 'Colchoneta gris junto a la pared',
+      mediaUrl: './assets/exercises/piernas-en-pared.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: true,
+      defaultSeconds: 60,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Cierre relajante para salir renovado',
+      cues: 'Recuéstate cómodo, apoya las piernas en la pared, suelta los hombros y respira lento.',
+      softAlternativeId: 'est_postura_nino'
+    },
+    // 34. plancha-abdomen-mat.jpeg
+    {
+      id: 'abd_plancha_colchoneta',
+      name: 'Plancha estable sobre antebrazos en colchoneta',
+      category: 'abdomen',
+      muscle: 'Centro del cuerpo y protección lumbar',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/plancha-abdomen-mat.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 30,
+      defaultSets: 3,
+      defaultReps: 1,
+      restSeconds: 40,
+      loadHint: 'Puedes apoyar rodillas si deseas hacerlo más suave',
+      cues: 'Apoya antebrazos, mantén cuerpo alineado apretando abdomen y glúteos sin contener la respiración.',
+      softAlternativeId: 'abd_encogimiento_asistido'
+    },
+    // 35. postura-nino.jpg
+    {
+      id: 'est_postura_nino',
+      name: 'Descanso profundo de espalda sobre colchoneta',
+      category: 'estiramiento',
+      muscle: 'Alivio lumbar, cadera y hombros',
+      equipment: 'Colchoneta gris',
+      mediaUrl: './assets/exercises/postura-nino.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: true,
+      defaultSeconds: 45,
+      defaultSets: 1,
+      defaultReps: 1,
+      restSeconds: 15,
+      loadHint: 'Postura de descanso total',
+      cues: 'Lleva la cadera hacia los talones, alarga los brazos al frente en la colchoneta y suelta toda tensión.',
+      softAlternativeId: 'est_piernas_pared'
+    },
+    // 36. press-arnold-kettlebell.jpeg
+    {
+      id: 'hom_giro_pesa_rusa',
+      name: 'Empuje suave de hombro con pesa de asa',
+      category: 'brazos_hombros',
+      muscle: 'Hombros fuertes y estables',
+      equipment: 'Pesa rusa de 6 kg o mancuerna',
+      mediaUrl: './assets/exercises/press-arnold-kettlebell.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 50,
+      loadHint: 'Pesa de 6 kg o mancuerna ligera',
+      cues: 'Con el abdomen firme, empuja la pesa hacia el techo de forma fluida y baja a la altura del hombro.',
+      softAlternativeId: 'hom_elevacion_lateral'
+    },
+    // 37. press-frances-suelo.jpeg
+    {
+      id: 'bra_extension_suelo',
+      name: 'Extensión de brazos acostado en colchoneta',
+      category: 'brazos_hombros',
+      muscle: 'Parte trasera de los brazos',
+      equipment: 'Mancuernas ligeras y colchoneta gris',
+      mediaUrl: './assets/exercises/press-frances-suelo.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Mancuernas de 3.6 a 6 kg',
+      cues: 'Acostado boca arriba, dobla solo los codos bajando las pesas al lado de la cabeza y extiende arriba.',
+      softAlternativeId: 'bra_extension_polea'
+    },
+    // 38. press-hombro-sentado-suelo.jpeg
+    {
+      id: 'hom_empuje_vertical',
+      name: 'Empuje de hombros sentado con mancuernas',
+      category: 'brazos_hombros',
+      muscle: 'Hombros y brazos',
+      equipment: 'Par de mancuernas y asiento o colchoneta',
+      mediaUrl: './assets/exercises/press-hombro-sentado-suelo.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 55,
+      loadHint: 'Mancuernas cómodas de 3.6 a 8 kg',
+      cues: 'Sentado erguido, sube las mancuernas por encima de la cabeza sin arquear la cintura.',
+      softAlternativeId: 'hom_elevacion_lateral'
+    },
+    // 39. press-pecho-sentado.jpeg
+    {
+      id: 'pec_empuje_sentado',
+      name: 'Empuje de pecho sentado en máquina',
+      category: 'pecho',
+      muscle: 'Pecho, frente de hombros y brazos',
+      equipment: 'Estación de empuje en máquina multifuerza',
+      mediaUrl: './assets/exercises/press-pecho-sentado.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 55,
+      loadHint: 'Placa moderada con hombros pegados al respaldo',
+      cues: 'Apoya bien la espalda en el respaldo, empuja al frente exhalando y vuelve despacio.',
+      softAlternativeId: 'pec_mariposa_sentado'
+    },
+    // 40. press-suelo-mancuernas-barra.jpeg
+    {
+      id: 'pec_empuje_suelo',
+      name: 'Empuje de pecho acostado en colchoneta',
+      category: 'pecho',
+      muscle: 'Pecho firme cuidando los hombros',
+      equipment: 'Mancuernas o barra sobre colchoneta gris',
+      mediaUrl: './assets/exercises/press-suelo-mancuernas-barra.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 55,
+      loadHint: 'El suelo protege tus hombros dándote un tope seguro',
+      cues: 'Baja hasta que tus codos toquen suavemente la colchoneta y empuja hacia arriba.',
+      softAlternativeId: 'pec_mariposa_sentado'
+    },
+    // 41. puente-gluteo-hip-thrust.mp4
+    {
+      id: 'pie_puente_gluteo',
+      name: 'Elevación de cadera boca arriba en colchoneta',
+      category: 'pierna',
+      muscle: 'Glúteos fuertes y soporte de cintura',
+      equipment: 'Colchoneta gris (con o sin pesa sobre cadera)',
+      mediaUrl: './assets/exercises/puente-gluteo-hip-thrust.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Peso propio o una pesa cómoda sobre la cadera',
+      cues: 'Empuja el piso con los talones, sube la cadera apretando glúteos 1 segundo arriba y baja suave.',
+      softAlternativeId: 'pie_sentadilla_silla'
+    },
+    // 42. Pullover-polea-alta.jpeg
+    {
+      id: 'esp_pullover_polea',
+      name: 'Bajada con brazos extendidos en polea alta',
+      category: 'espalda',
+      muscle: 'Costados de la espalda y postura',
+      equipment: 'Polea alta de máquina multifuerza',
+      mediaUrl: './assets/exercises/Pullover-polea-alta.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 50,
+      loadHint: 'Placa ligera sintiendo el trabajo bajo las axilas',
+      cues: 'De pie e inclinado levemente, lleva la barra desde arriba hasta tus muslos con brazos casi rectos.',
+      softAlternativeId: 'esp_remo_sentado'
+    },
+    // 43. Remo-inclinado-torre.jpeg
+    {
+      id: 'esp_remo_inclinado_torre',
+      name: 'Tracción de espalda inclinada sujetando la estación',
+      category: 'espalda',
+      muscle: 'Espalda media y brazos',
+      equipment: 'Agarre de estación vertical con pies en el suelo',
+      mediaUrl: './assets/exercises/Remo-inclinado-torre.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 50,
+      loadHint: 'Acércate menos para hacerlo más suave o más para mayor reto',
+      cues: 'Con los pies firmes en el piso, acerca tu pecho hacia las barras juntando los omóplatos.',
+      softAlternativeId: 'esp_remo_sentado'
+    },
+    // 44. Remo-sentado-polea-baja.jpeg
+    {
+      id: 'esp_remo_sentado',
+      name: 'Remo sentado en polea baja',
+      category: 'espalda',
+      muscle: 'Espalda firme y hombros atrás',
+      equipment: 'Polea baja de máquina multifuerza',
+      mediaUrl: './assets/exercises/Remo-sentado-polea-baja.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 55,
+      loadHint: 'Placa cómoda manteniendo la columna alta',
+      cues: 'Siéntate derecho, lleva el agarre hacia el abdomen juntando la espalda y estira controlado.',
+      softAlternativeId: 'esp_pullover_polea'
+    },
+    // 45. Remo-unilateral-mancuerna.mp4
+    {
+      id: 'esp_remo_una_mano',
+      name: 'Remo a una mano con apoyo firme',
+      category: 'espalda',
+      muscle: 'Espalda lateral y centro estable',
+      equipment: 'Mancuerna y apoyo en estación',
+      mediaUrl: './assets/exercises/Remo-unilateral-mancuerna.mp4',
+      mediaType: 'video',
+      unilateral: true,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 50,
+      loadHint: 'Mancuerna de 6 a 10 kg apoyando la mano libre',
+      cues: 'Apoya tu mano libre en la estación y lleva la pesa hacia el bolsillo de tu cadera sin girar el tronco.',
+      softAlternativeId: 'esp_remo_sentado'
+    },
+    // 46. sentadilla-bulgara.jpeg
+    {
+      id: 'pie_sentadilla_unilateral',
+      name: 'Sentadilla a una pierna con apoyo atrás',
+      category: 'pierna',
+      muscle: 'Piernas fuertes y estabilidad de cadera',
+      equipment: 'Peldaño bajo de estación (con o sin mancuernas)',
+      mediaUrl: './assets/exercises/sentadilla-bulgara.jpeg',
+      mediaType: 'image',
+      unilateral: true,
+      setupBuffer: 6,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 8,
+      restSeconds: 60,
+      loadHint: 'Peso corporal o mancuernas ligeras',
+      cues: 'Apoya el pie trasero en el soporte bajo y desciende despacio manteniendo la rodilla delantera estable.',
+      softAlternativeId: 'pie_sentadilla_silla'
+    },
+    // 47. sentadilla-goblet.mp4
+    {
+      id: 'pie_sentadilla_copa',
+      name: 'Sentadilla sosteniendo pesa pegada al pecho',
+      category: 'pierna',
+      muscle: 'Muslos, glúteos y abdomen',
+      equipment: 'Mancuerna o pesa rusa de 6 a 10 kg',
+      mediaUrl: './assets/exercises/sentadilla-goblet.mp4',
+      mediaType: 'video',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 10,
+      restSeconds: 55,
+      loadHint: 'Pesa de 6 a 10 kg abrazada frente al pecho',
+      cues: 'Con los talones bien plantados, baja como sentándote en una silla manteniendo el pecho erguido.',
+      softAlternativeId: 'pie_sentadilla_silla'
+    },
+    // 48. sentadilla-silla-suave.jpeg
+    {
+      id: 'pie_sentadilla_silla',
+      name: 'Sentadilla segura tocando silla o asiento',
+      category: 'pierna',
+      muscle: 'Piernas y glúteos cuidando las rodillas',
+      equipment: 'Asiento firme de máquina o silla',
+      mediaUrl: './assets/exercises/sentadilla-silla-suave.jpeg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 4,
+      isTimed: false,
+      defaultSets: 3,
+      defaultReps: 12,
+      restSeconds: 45,
+      loadHint: 'Con tu propio peso o una pesa liviana al pecho',
+      cues: 'Siéntate suavemente hasta rozar el asiento y ponte de pie empujando el suelo con toda la planta.',
+      softAlternativeId: 'pie_puente_gluteo'
     }
   ];
 
@@ -1038,68 +975,336 @@
     EXERCISES_BY_ID[ex.id] = ex;
   });
 
-  const WORKOUT_ROTATIONS = {
-    A: {
-      id: 'A',
-      name: 'Full-Body A — Tracción Vertical & Cadena Posterior',
-      subtitle: 'Dorsal Ancho, Press Sentado 1.5:1, Peso Muerto Rumano y Core en TS 900',
-      warmup: ['CARDIO_01', 'POST_01', 'POST_02'],
-      main: ['ESP_01', 'PEC_01', 'PIE_01', 'PIE_04', 'HOM_01', 'COR_02'],
-      expressMain: ['ESP_01', 'PIE_01'],
-      cooldown: ['CARDIO_03', 'POST_03', 'POST_04', 'POST_05']
+  // Cola circular de 3 sesiones Full-Body: next = (last + 1) % 3
+  // Con variantes A y B que rotan automáticamente cada 16 sesiones (~4 semanas)
+  const WORKOUT_QUEUE = [
+    {
+      index: 0,
+      badge: 'Sesión 1 de tu ciclo',
+      title: 'Cuerpo Completo: Empuje, Piernas y Postura',
+      durationLabel: '45 a 55 min • Manos libres',
+      muscles: ['Piernas', 'Pecho', 'Espalda', 'Hombros', 'Abdomen'],
+      mobility: ['mov_cuello_alineado', 'mov_angeles_pared', 'mov_gato_vaca'],
+      strengthVariants: [
+        ['pie_sentadilla_copa', 'pec_empuje_sentado', 'esp_jalon_abierto', 'hom_empuje_vertical', 'abd_encogimiento_asistido'],
+        ['pie_extension_maquina', 'pec_empuje_suelo', 'esp_jalon_cerrado', 'hom_giro_pesa_rusa', 'abd_plancha_colchoneta']
+      ],
+      strengthSoft: [
+        'pie_sentadilla_silla',
+        'pec_mariposa_sentado',
+        'esp_remo_sentado',
+        'hom_elevacion_lateral',
+        'abd_encogimiento_asistido'
+      ],
+      shortStrength: ['pie_sentadilla_copa', 'pec_empuje_sentado', 'esp_jalon_abierto'],
+      shortStrengthSoft: ['pie_sentadilla_silla', 'pec_empuje_sentado', 'esp_remo_sentado'],
+      cardio: ['cardio_caminadora_intervalos'],
+      cardioShort: ['cardio_caminadora_suave'],
+      cooldown: [
+        'des_colgado_suave',
+        'est_pecho_hombro',
+        'est_muslo_frontal',
+        'est_postura_nino',
+        'est_piernas_pared'
+      ],
+      cooldownShort: ['est_pecho_hombro', 'est_postura_nino', 'est_piernas_pared']
     },
-    B: {
-      id: 'B',
-      name: 'Full-Body B — Calistenia TS 900 & Pierna Unilateral',
-      subtitle: 'Sentadilla Búlgara, Dominadas/Fondos Progresivos, Deltoides Posterior y Bíceps',
-      warmup: ['CARDIO_01', 'POST_01', 'POST_02'],
-      main: ['PIE_03', 'ESP_04', 'PEC_02', 'HOM_04', 'BRA_03', 'COR_01'],
-      expressMain: ['PIE_03', 'PEC_02'],
-      cooldown: ['CARDIO_03', 'POST_03', 'POST_04', 'POST_05']
+    {
+      index: 1,
+      badge: 'Sesión 2 de tu ciclo',
+      title: 'Cuerpo Completo: Espalda, Cadera y Brazos',
+      durationLabel: '45 a 55 min • Manos libres',
+      muscles: ['Cadera y Glúteos', 'Espalda', 'Brazos', 'Postura'],
+      mobility: ['mov_gato_vaca', 'mov_cuello_alineado', 'mov_angeles_pared'],
+      strengthVariants: [
+        ['pie_bisagra_cadera', 'esp_remo_sentado', 'pec_mariposa_sentado', 'hom_jalon_rostro', 'bra_flexion_martillo', 'abd_plancha_colchoneta'],
+        ['pie_flexion_maquina', 'esp_remo_una_mano', 'pec_apoyo_paralelas', 'hom_apertura_posterior', 'bra_flexion_apoyado', 'abd_rodillas_estacion']
+      ],
+      strengthSoft: [
+        'pie_puente_gluteo',
+        'esp_remo_sentado',
+        'pec_mariposa_sentado',
+        'hom_jalon_rostro',
+        'bra_flexion_apoyado',
+        'abd_encogimiento_asistido'
+      ],
+      shortStrength: ['pie_bisagra_cadera', 'esp_remo_sentado', 'pec_mariposa_sentado'],
+      shortStrengthSoft: ['pie_puente_gluteo', 'esp_remo_sentado', 'pec_mariposa_sentado'],
+      cardio: ['cardio_caminadora_intervalos'],
+      cardioShort: ['cardio_caminadora_suave'],
+      cooldown: [
+        'est_cadera_adelante',
+        'est_muslo_trasero',
+        'est_frente_brazo',
+        'est_cuello',
+        'est_piernas_pared'
+      ],
+      cooldownShort: ['est_cadera_adelante', 'est_cuello', 'est_piernas_pared']
     },
-    C: {
-      id: 'C',
-      name: 'Full-Body C — Tracción Horizontal, Sentadilla & Cadena Glútea',
-      subtitle: 'Remo en Polea, Goblet Squat, Hip Bridge con Barra, Pec Deck y Tríceps',
-      warmup: ['CARDIO_01', 'POST_01', 'POST_02'],
-      main: ['ESP_03', 'PIE_02', 'PEC_03', 'PIE_06', 'BRA_01', 'COR_03'],
-      expressMain: ['ESP_03', 'PIE_02'],
-      cooldown: ['CARDIO_03', 'POST_03', 'POST_04', 'POST_05']
+    {
+      index: 2,
+      badge: 'Sesión 3 de tu ciclo',
+      title: 'Cuerpo Completo: Vitalidad, Fuerza y Equilibrio',
+      durationLabel: '45 a 55 min • Manos libres',
+      muscles: ['Glúteos y Piernas', 'Espalda', 'Pecho', 'Hombros', 'Centro'],
+      mobility: ['mov_angeles_pared', 'mov_gato_vaca', 'mov_cuello_alineado'],
+      strengthVariants: [
+        ['pie_sentadilla_unilateral', 'pie_puente_gluteo', 'esp_pullover_polea', 'pec_empuje_suelo', 'bra_extension_polea', 'abd_rodillas_estacion'],
+        ['pie_sentadilla_copa', 'esp_bajada_controlada_barra', 'esp_remo_inclinado_torre', 'hom_elevacion_lateral', 'bra_extension_suelo', 'abd_encogimiento_asistido']
+      ],
+      strengthSoft: [
+        'pie_sentadilla_silla',
+        'pie_puente_gluteo',
+        'esp_pullover_polea',
+        'pec_empuje_suelo',
+        'bra_extension_suelo',
+        'abd_encogimiento_asistido'
+      ],
+      shortStrength: ['pie_puente_gluteo', 'esp_pullover_polea', 'pec_empuje_suelo'],
+      shortStrengthSoft: ['pie_sentadilla_silla', 'pie_puente_gluteo', 'pec_empuje_suelo'],
+      cardio: ['cardio_caminadora_intervalos'],
+      cardioShort: ['cardio_caminadora_suave'],
+      cooldown: [
+        'est_gluteo_acostado',
+        'est_pantorrillas',
+        'est_brazo_hombro',
+        'est_extension_suave',
+        'est_postura_nino',
+        'est_piernas_pared'
+      ],
+      cooldownShort: ['est_gluteo_acostado', 'est_postura_nino', 'est_piernas_pared']
     }
+  ];
+
+  const MICRO_COMEBACK_SESSION = {
+    badge: 'Regreso amable • 5 minutos',
+    title: 'Despertar Suave de Cuerpo y Espalda',
+    durationLabel: '5 min • Sin prisa',
+    muscles: ['Cuello', 'Espalda', 'Respiración', 'Piernas descansadas'],
+    blocks: [
+      {
+        label: 'Movilidad suave',
+        exerciseIds: ['mov_cuello_alineado', 'mov_gato_vaca', 'mov_angeles_pared']
+      },
+      {
+        label: 'Alivio y calma final',
+        exerciseIds: ['est_postura_nino', 'est_piernas_pared']
+      }
+    ]
   };
 
-  function getExerciseById(id) {
-    return EXERCISES_BY_ID[id] || null;
-  }
+  const ALAYA_DEFAULT_PLAN = {
+    desayuno:
+      '2 huevos preparados al gusto + 1 arepa de maíz mediana o media taza de avena en hojuelas + 1 porción de fruta entera picada (papaya, fresas o mandarina) + bebida caliente sin azúcar.',
+    almuerzo:
+      '1 porción de proteína magra del tamaño de tu palma (pechuga de pollo, pescado o lomo) + medio plato de ensalada fresca variada con 1 cucharada de aceite de oliva o un cuarto de aguacate + media taza de arroz, papa cocida o lentejas.',
+    cena:
+      '1 porción ligera de proteína (tortilla de claras y 1 huevo, atún en agua o pollo desmechado) + 1 taza generosa de verduras salteadas o crema natural de verduras + infusión tibia.',
+    note:
+      'Guía práctica inspirada en Alaya Nutrición: prioriza agua pura durante el día, mastica sin pantallas y usa tus manos y tazas de casa sin pesar comida.'
+  };
 
-  function getExercisesByCategory(category) {
-    if (!category || category === 'all') {
-      return EXERCISES.slice();
+  const ALAYA_GROUPS = [
+    { id: 'todos', label: 'Todos (9 grupos)' },
+    { id: 'proteinas', label: 'Proteínas' },
+    { id: 'carbohidratos', label: 'Harinas y Energía' },
+    { id: 'leguminosas', label: 'Granos' },
+    { id: 'verduras', label: 'Verduras' },
+    { id: 'frutas', label: 'Frutas' },
+    { id: 'grasas', label: 'Grasas Buenas' },
+    { id: 'lacteos', label: 'Lácteos' },
+    { id: 'hidratacion', label: 'Bebidas' },
+    { id: 'condimentos', label: 'Sabor Natural' }
+  ];
+
+  const ALAYA_EQUIVALENCIAS = [
+    // 1. Proteínas
+    { group: 'proteinas', food: 'Pechuga de pollo o pavo sin piel', measure: '1 palma abierta de tu mano (120 g cocido)' },
+    { group: 'proteinas', food: 'Filete de pescado blanco o salmón', measure: '1 palma extendida (130 g cocido)' },
+    { group: 'proteinas', food: 'Huevos de gallina', measure: '2 unidades enteras medianas' },
+    { group: 'proteinas', food: 'Atún al natural en agua', measure: '1 lata mediana escurrida (media taza)' },
+    { group: 'proteinas', food: 'Carne magra de res o lomo de cerdo', measure: '1 palma de tu mano sin dedos (110 g)' },
+    { group: 'proteinas', food: 'Queso campesino o cuajada baja en grasa', measure: '2 tajadas del grosor de un dedo (60 g)' },
+    // 2. Carbohidratos / Harinas y energía
+    { group: 'carbohidratos', food: 'Arroz blanco o integral cocido', measure: 'Media taza casera (aprox. 5 cucharadas soperas)' },
+    { group: 'carbohidratos', food: 'Arepa de maíz blanco o amarillo asada', measure: '1 unidad mediana delgada (tamaño de la palma)' },
+    { group: 'carbohidratos', food: 'Papa común o criolla cocida al vapor', measure: '1 papa mediana o 4 papas criollas pequeñas' },
+    { group: 'carbohidratos', food: 'Avena en hojuelas tradicional', measure: '3 a 4 cucharadas soperas colmadas en crudo' },
+    { group: 'carbohidratos', food: 'Plátano maduro o verde asado/cocido', measure: 'Un tercio de unidad mediana' },
+    { group: 'carbohidratos', food: 'Pan integral artesanal', measure: '1 a 2 tajadas delgadas' },
+    // 3. Leguminosas / Granos
+    { group: 'leguminosas', food: 'Lentejas guisadas caseras', measure: 'Media taza servida (1 cucharón mediano)' },
+    { group: 'leguminosas', food: 'Fríjoles rojos o negros cocidos', measure: 'Media taza cocida sin embutidos pesados' },
+    { group: 'leguminosas', food: 'Garbanzos cocidos o en ensalada', measure: 'Media taza rasa' },
+    // 4. Verduras
+    { group: 'verduras', food: 'Hojas verdes (espinaca, lechuga, rúgula)', measure: '2 manos abiertas llenas (libre en almuerzo y cena)' },
+    { group: 'verduras', food: 'Brócoli, coliflor o habichuelas al vapor', measure: '1 taza completa (tamaño de un puño grande)' },
+    { group: 'verduras', food: 'Tomate, pepino, pimentón y calabacín', measure: '1 taza picada fresca' },
+    { group: 'verduras', food: 'Zanahoria o ahuyama cocida', measure: 'Media taza picada' },
+    // 5. Frutas
+    { group: 'frutas', food: 'Papaya, melón o piña picada', measure: '1 taza casera sin azúcar añadida' },
+    { group: 'frutas', food: 'Manzana, pera, durazno o guayaba', measure: '1 unidad mediana entera con cáscara' },
+    { group: 'frutas', food: 'Mandarina o naranja entera (no en jugo)', measure: '1 a 2 unidades pequeñas con toda su fibra' },
+    { group: 'frutas', food: 'Fresas, moras o arándanos enteros', measure: '1 taza completa (10 a 12 fresas medianas)' },
+    { group: 'frutas', food: 'Banano común', measure: 'Media unidad grande o 1 banano bocadillo' },
+    // 6. Grasas buenas
+    { group: 'grasas', food: 'Aguacate Hass o papelillo', measure: 'Un cuarto de unidad mediana (2 cucharadas)' },
+    { group: 'grasas', food: 'Aceite de oliva extra virgen (en crudo)', measure: '1 cucharada sopera sobre la ensalada' },
+    { group: 'grasas', food: 'Almendras, nueces o marañones naturales', measure: '1 puñado pequeño cerrado (8 a 10 unidades)' },
+    { group: 'grasas', food: 'Semillas de chía o linaza molida', measure: '1 cucharada sopera para yogur o fruta' },
+    // 7. Lácteos
+    { group: 'lacteos', food: 'Yogur griego natural sin azúcar añadida', measure: '1 vaso pequeño o media taza (150 g)' },
+    { group: 'lacteos', food: 'Leche descremada, deslactosada o bebida de almendras', measure: '1 pocillo mediano (200 ml)' },
+    // 8. Hidratación
+    { group: 'hidratacion', food: 'Agua pura a temperatura ambiente o fresca', measure: '6 a 8 vasos repartidos durante el día' },
+    { group: 'hidratacion', food: 'Infusiones naturales (manzanilla, hierbabuena, flor de jamaica)', measure: 'Libre sin azúcar ni miel añadida' },
+    // 9. Condimentos y sabor natural
+    { group: 'condimentos', food: 'Limón, vinagre de manzana, ajo, cúrcuma, orégano, canela', measure: 'Al gusto para realzar sabor reduciendo la sal' }
+  ];
+
+  const WILDCARDS_CATALOG = [
+    {
+      id: 'wc_una_serie_menos',
+      title: 'Día Ligero (1 serie menos)',
+      description: 'Hoy cada ejercicio de fuerza tendrá una serie menos para cuidar tu energía.',
+      cost: 25,
+      badge: '🌿 Comodín activo: 1 serie menos en fuerza'
+    },
+    {
+      id: 'wc_aire_extra',
+      title: 'Aire Extra (+15 s de descanso)',
+      description: 'Suma 15 segundos de recuperación tranquila entre cada serie de tu sesión de hoy.',
+      cost: 20,
+      badge: '🌬️ Comodín activo: +15 s de descanso extra'
+    },
+    {
+      id: 'wc_modo_suave',
+      title: 'Sesión Amable para Articulaciones',
+      description: 'Usa hoy todas las variantes suaves de silla, colchoneta y caminadora tranquila.',
+      cost: 30,
+      badge: '💚 Comodín activo: Variantes suaves hoy'
     }
-    return EXERCISES.filter(function (ex) {
-      return ex.category === category;
-    });
+  ];
+
+  const REWARDS_CATALOG = [
+    {
+      id: 'rw_cafe_paseo',
+      title: 'Tarde de café o té favorito y paseo tranquilo',
+      description: 'Un rato desconectado de pantallas para disfrutar tu constancia.',
+      cost: 60
+    },
+    {
+      id: 'rw_pelicula_familia',
+      title: 'Noche de película y descanso en casa',
+      description: 'Elige tu película favorita y celebra tus semanas activas.',
+      cost: 80
+    },
+    {
+      id: 'rw_comida_especial',
+      title: 'Comida especial de celebración en familia',
+      description: 'Disfruta tu plato favorito con calma y buena compañía.',
+      cost: 120
+    },
+    {
+      id: 'rw_detalle_personal',
+      title: 'Detalle personal de bienestar o ropa cómoda',
+      description: 'Un premio merecido por cuidar tu cuerpo semana tras semana.',
+      cost: 200
+    }
+  ];
+
+  const HABITS_META = {
+    agua: { label: 'Tomé mis vasos de agua hoy', points: 5 },
+    fibra: { label: 'Incluí verduras y fruta entera', points: 5 },
+    cara_lavar: { label: 'Lavé mi rostro mañana y noche', points: 5 },
+    cara_productos: { label: 'Apliqué mis productos de cuidado facial', points: 5 }
+  };
+
+  function buildWorkoutPlan(options) {
+    const opts = options || {};
+    const lastIndex = typeof opts.lastSessionIndex === 'number' ? opts.lastSessionIndex : -1;
+    const completedTotal = Number(opts.completedTotal) || 0;
+    const focus = opts.focus || 'activo';
+    const mode = opts.mode || 'completa'; // 'completa' | 'corta' | 'micro5m'
+    const activeWildcard = opts.activeWildcard || null;
+
+    if (mode === 'micro5m') {
+      return {
+        sessionIndex: (lastIndex + 1 + WORKOUT_QUEUE.length) % WORKOUT_QUEUE.length,
+        mode: 'micro5m',
+        badge: MICRO_COMEBACK_SESSION.badge,
+        title: MICRO_COMEBACK_SESSION.title,
+        durationLabel: MICRO_COMEBACK_SESSION.durationLabel,
+        muscles: MICRO_COMEBACK_SESSION.muscles.slice(),
+        blocks: MICRO_COMEBACK_SESSION.blocks.map(function (b) {
+          return {
+            label: b.label,
+            exerciseIds: b.exerciseIds.slice()
+          };
+        })
+      };
+    }
+
+    const nextIndex = (lastIndex + 1 + WORKOUT_QUEUE.length) % WORKOUT_QUEUE.length;
+    const template = WORKOUT_QUEUE[nextIndex] || WORKOUT_QUEUE[0];
+    const variantCycle = Math.floor(completedTotal / 16) % template.strengthVariants.length;
+    const useSoft = focus === 'suave' || activeWildcard === 'wc_modo_suave';
+
+    if (mode === 'corta') {
+      const strengthPick = useSoft
+        ? template.shortStrengthSoft.slice()
+        : template.shortStrength.slice();
+      return {
+        sessionIndex: nextIndex,
+        mode: 'corta',
+        badge: 'Versión de 20 minutos • ' + template.badge,
+        title: template.title,
+        durationLabel: '20 min • Directo y efectivo',
+        muscles: template.muscles.slice(),
+        blocks: [
+          { label: 'Movilidad rápida', exerciseIds: template.mobility.slice(0, 2) },
+          { label: 'Fuerza esencial', exerciseIds: strengthPick },
+          { label: 'Caminadora activa', exerciseIds: template.cardioShort.slice() },
+          { label: 'Estiramiento y alivio', exerciseIds: template.cooldownShort.slice() }
+        ]
+      };
+    }
+
+    const mainStrength = useSoft
+      ? template.strengthSoft.slice()
+      : template.strengthVariants[variantCycle].slice();
+
+    return {
+      sessionIndex: nextIndex,
+      mode: 'completa',
+      badge: template.badge + (variantCycle === 1 ? ' • Ciclo renovado' : ''),
+      title: template.title,
+      durationLabel: template.durationLabel,
+      muscles: template.muscles.slice(),
+      blocks: [
+        { label: 'Movilidad inicial (5 min)', exerciseIds: template.mobility.slice() },
+        { label: 'Fuerza de cuerpo completo', exerciseIds: mainStrength },
+        { label: 'Caminadora BH Fitness', exerciseIds: useSoft ? template.cardioShort.slice() : template.cardio.slice() },
+        { label: 'Estiramiento y descompresión', exerciseIds: template.cooldown.slice() }
+      ]
+    };
   }
 
-  function getNextRotationKey(currentKey) {
-    if (currentKey === 'A') return 'B';
-    if (currentKey === 'B') return 'C';
-    return 'A';
-  }
-
-  global.TitanDB = {
-    NOMINAL_PLATE_LB: NOMINAL_PLATE_LB,
-    NOMINAL_PLATE_KG: NOMINAL_PLATE_KG,
-    PULLEY_RATIOS: PULLEY_RATIOS,
-    GOLD_GYM_PLATES: GOLD_GYM_PLATES,
-    CALISTHENICS_PHASES: CALISTHENICS_PHASES,
+  global.TitanData = {
+    CATEGORIES: CATEGORIES,
     EXERCISES: EXERCISES,
     EXERCISES_BY_ID: EXERCISES_BY_ID,
-    WORKOUT_ROTATIONS: WORKOUT_ROTATIONS,
-    getEffectiveWeightKg: getEffectiveWeightKg,
-    getPlateForEffectiveKg: getPlateForEffectiveKg,
-    getExerciseById: getExerciseById,
-    getExercisesByCategory: getExercisesByCategory,
-    getNextRotationKey: getNextRotationKey
+    WORKOUT_QUEUE: WORKOUT_QUEUE,
+    MICRO_COMEBACK_SESSION: MICRO_COMEBACK_SESSION,
+    ALAYA_DEFAULT_PLAN: ALAYA_DEFAULT_PLAN,
+    ALAYA_GROUPS: ALAYA_GROUPS,
+    ALAYA_EQUIVALENCIAS: ALAYA_EQUIVALENCIAS,
+    WILDCARDS_CATALOG: WILDCARDS_CATALOG,
+    REWARDS_CATALOG: REWARDS_CATALOG,
+    HABITS_META: HABITS_META,
+    buildWorkoutPlan: buildWorkoutPlan,
+    getExerciseById: function (id) {
+      return EXERCISES_BY_ID[id] || null;
+    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

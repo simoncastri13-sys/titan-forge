@@ -1,1892 +1,2603 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'titan_home_gym_state_v1';
-  const RING_CIRCUMFERENCE = 691.15; // 2 * Math.PI * 110
-
-  const STATES = {
-    IDLE: 'IDLE',
-    WARMUP: 'WARMUP',
-    ACTIVE_SET: 'ACTIVE_SET',
-    REST_TIMER: 'REST_TIMER',
-    COOLDOWN: 'COOLDOWN',
-    PEAK_END_SUMMARY: 'PEAK_END_SUMMARY'
+  const PACE_SECONDS = {
+    rapido: 2.5,
+    medio: 4.0,
+    lento: 6.0
   };
 
-  function getTodayIso() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return y + '-' + m + '-' + d;
+  const FATIGUE_FACTORS = [0, 0.05, 0.12];
+  const UNILATERAL_SWITCH_SECONDS = 8;
+
+  const MONTH_NAMES = [
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre'
+  ];
+
+  let settings = null;
+  let progressState = null;
+  let wallet = null;
+  let historyList = [];
+  let allHabitsMap = {};
+  let customExercisesMap = {};
+  let alayaPlan = null;
+
+  let currentTab = 'rutina';
+  let calendarCursor = { year: new Date().getFullYear(), month: new Date().getMonth() };
+  let selectedCalendarDate = toLocalDateIso(new Date());
+  let selectedAlayaGroup = 'todos';
+  let selectedBankCategory = 'todos';
+  let bankSearchQuery = '';
+  let pendingBankMediaFile = null;
+
+  let undoActionFn = null;
+  let undoTimeoutId = null;
+
+  const objectUrlBuckets = {
+    player: [],
+    transition: [],
+    bankList: [],
+    bankForm: []
+  };
+
+  let activeWorkout = null;
+  let playerTickInterval = null;
+
+  function byId(id) {
+    return document.getElementById(id);
   }
 
-  function createDefaultState() {
-    return {
-      version: 1,
-      nextWorkout: 'A',
-      selectedWorkout: 'A',
-      streakCount: 1,
-      totalSessions: 0,
-      coupons: 1,
-      calisthenicsPhase: 1,
-      lastSessionDate: null,
-      habitsByDate: {},
-      exerciseStats: {},
-      history: []
-    };
+  function toLocalDateIso(dateObj) {
+    const d = dateObj instanceof Date ? dateObj : new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
   }
 
-  let appState = createDefaultState();
-  let currentMachineState = STATES.IDLE;
-  let wakeLockSentinel = null;
-
-  let activeSession = null;
-  let warmupTimerInterval = null;
-  let activeSetTimerInterval = null;
-  let restTimerInterval = null;
-  let cooldownTimerInterval = null;
-
-  function loadState() {
-    try {
-      if (!global.localStorage) return;
-      const raw = global.localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        saveState();
-        return;
-      }
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        appState = Object.assign(createDefaultState(), parsed);
-        appState.selectedWorkout = appState.nextWorkout || 'A';
-      }
-    } catch (_) {
-      appState = createDefaultState();
-    }
+  function parseIsoLocal(isoStr) {
+    if (!isoStr || typeof isoStr !== 'string') return new Date();
+    const parts = isoStr.split('-');
+    if (parts.length !== 3) return new Date();
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   }
 
-  function saveState() {
-    try {
-      if (global.localStorage) {
-        global.localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      }
-    } catch (_) {}
+  function formatFriendlyDate(isoStr) {
+    const d = parseIsoLocal(isoStr);
+    const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    return (
+      dayNames[d.getDay()] +
+      ' ' +
+      d.getDate() +
+      ' de ' +
+      MONTH_NAMES[d.getMonth()]
+    );
   }
 
-  function formatSeconds(totalSeconds) {
-    const safe = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  function formatTimerClock(totalSec) {
+    const safe = Math.max(0, Math.ceil(Number(totalSec) || 0));
     const mins = Math.floor(safe / 60);
     const secs = safe % 60;
     return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
   }
 
-  function getExerciseProgress(exId) {
-    const db = global.TitanDB;
-    const ex = db ? db.getExerciseById(exId) : null;
+  function revokeBucketUrls(bucketName) {
+    const list = objectUrlBuckets[bucketName];
+    if (!Array.isArray(list)) return;
+    while (list.length > 0) {
+      const url = list.pop();
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+    }
+  }
+
+  function resolveMediaUrlForBucket(ex, bucketName) {
+    if (!ex) return { url: '', type: 'image' };
+    if (ex.mediaBlob instanceof Blob) {
+      const blobUrl = URL.createObjectURL(ex.mediaBlob);
+      if (objectUrlBuckets[bucketName]) {
+        objectUrlBuckets[bucketName].push(blobUrl);
+      }
+      const isVid = String(ex.mediaBlob.type || '').indexOf('video') === 0 || ex.mediaType === 'video';
+      return { url: blobUrl, type: isVid ? 'video' : 'image' };
+    }
+    return {
+      url: ex.mediaUrl || './assets/exercises/movilidad-gato-vaca.jpeg',
+      type: ex.mediaType === 'video' ? 'video' : 'image'
+    };
+  }
+
+  function applyMediaToElements(imgEl, videoEl, mediaInfo, altText) {
+    if (!imgEl || !videoEl) return;
+    if (mediaInfo.type === 'video' && mediaInfo.url) {
+      imgEl.hidden = true;
+      imgEl.removeAttribute('src');
+      videoEl.hidden = false;
+      if (videoEl.getAttribute('src') !== mediaInfo.url) {
+        videoEl.src = mediaInfo.url;
+      }
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+      const playPromise = videoEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(function () {});
+      }
+    } else {
+      try {
+        videoEl.pause();
+      } catch (_) {}
+      videoEl.removeAttribute('src');
+      videoEl.hidden = true;
+      imgEl.hidden = false;
+      imgEl.alt = altText || '';
+      if (mediaInfo.url) {
+        imgEl.src = mediaInfo.url;
+      } else {
+        imgEl.removeAttribute('src');
+      }
+    }
+  }
+
+  function getMergedExercisesList() {
+    const baseList = global.TitanData ? global.TitanData.EXERCISES : [];
+    const merged = [];
+    const seenIds = {};
+
+    baseList.forEach(function (baseEx) {
+      const override = customExercisesMap[baseEx.id];
+      if (override) {
+        merged.push(Object.assign({}, baseEx, override));
+      } else {
+        merged.push(Object.assign({}, baseEx));
+      }
+      seenIds[baseEx.id] = true;
+    });
+
+    Object.keys(customExercisesMap).forEach(function (customId) {
+      if (!seenIds[customId]) {
+        merged.push(Object.assign({}, customExercisesMap[customId]));
+      }
+    });
+
+    return merged;
+  }
+
+  function resolveExercise(exId) {
+    if (!exId) return null;
+    const base = global.TitanData ? global.TitanData.getExerciseById(exId) : null;
+    const custom = customExercisesMap[exId] || null;
+    if (base && custom) {
+      return Object.assign({}, base, custom);
+    }
+    if (custom) {
+      return Object.assign(
+        {
+          category: 'pierna',
+          equipment: 'Equipo en casa',
+          setupBuffer: 4,
+          defaultSets: 3,
+          defaultReps: 10,
+          restSeconds: 50,
+          loadHint: 'A tu ritmo cómodo',
+          cues: 'Realiza el movimiento con calma y buena postura.',
+          softAlternativeId: 'mov_gato_vaca'
+        },
+        custom
+      );
+    }
+    return base ? Object.assign({}, base) : null;
+  }
+
+  function getEffectivePrescription(ex, mode, activeWildcard) {
     if (!ex) {
-      return {
-        weight: 10,
-        reps: 10,
-        lastRpe: 'on_point',
-        consecutiveTopHits: 0,
-        calisthenicsPhase: appState.calisthenicsPhase || 1,
-        lastPromotionNote: ''
-      };
+      return { sets: 2, reps: 10, seconds: 30, restSeconds: 45, loadHint: '' };
+    }
+    const saved =
+      progressState &&
+      progressState.exerciseProgress &&
+      progressState.exerciseProgress[ex.id]
+        ? progressState.exerciseProgress[ex.id]
+        : null;
+
+    let sets = saved && saved.sets ? saved.sets : ex.defaultSets || 3;
+    let reps = saved && saved.reps ? saved.reps : ex.defaultReps || 10;
+    let seconds = saved && saved.seconds ? saved.seconds : ex.defaultSeconds || 35;
+    let restSeconds = ex.restSeconds || 45;
+
+    if (mode === 'corta' && sets > 2) {
+      sets = 2;
+    }
+    if (mode === 'micro5m') {
+      sets = 1;
+    }
+    if (activeWildcard === 'wc_una_serie_menos' && !ex.isTimed && sets > 1) {
+      sets = sets - 1;
+    }
+    if (activeWildcard === 'wc_aire_extra') {
+      restSeconds += 15;
     }
 
-    if (!appState.exerciseStats[exId]) {
-      appState.exerciseStats[exId] = {
-        weight: ex.unit === 'fase' ? (appState.calisthenicsPhase || 1) : ex.defaultWeight,
-        reps: ex.defaultReps,
-        lastRpe: 'on_point',
-        consecutiveTopHits: 0,
-        calisthenicsPhase: appState.calisthenicsPhase || 1,
-        lastPromotionNote: ''
-      };
-    }
-    return appState.exerciseStats[exId];
-  }
-
-  function formatLoadLabel(ex, weightVal) {
-    const db = global.TitanDB;
-    if (!ex) return String(weightVal) + ' kg';
-    if (ex.unit === 'fase') {
-      const phaseIdx = Math.max(0, Math.min(4, Math.round(Number(weightVal) || 0)));
-      return 'Fase ' + phaseIdx + ' TS-900';
-    }
-    if (ex.unit === 'bw') {
-      return weightVal > 0 ? '+' + Number(weightVal).toFixed(1) + ' kg' : 'Peso Corporal';
-    }
-    if (ex.unit === 'km/h') {
-      return Number(weightVal).toFixed(1) + ' km/h';
-    }
-    if (ex.unit === 'seg' || ex.unit === 'reps') {
-      return ex.defaultReps + ' ' + ex.unit;
-    }
-    if (ex.pulleyRatio && db) {
-      const plate = db.getPlateForEffectiveKg(weightVal, ex.pulleyRatio);
-      const effective = db.getEffectiveWeightKg(plate, ex.pulleyRatio);
-      return effective.toFixed(1) + ' kg (Placa ' + plate + ')';
-    }
-    return Number(weightVal).toFixed(1) + ' ' + ex.unit;
-  }
-
-  function formatPlateHint(ex, weightVal) {
-    const db = global.TitanDB;
-    if (!ex) return '';
-    if (ex.pulleyRatio && db) {
-      const plate = db.getPlateForEffectiveKg(weightVal, ex.pulleyRatio);
-      const effective = db.getEffectiveWeightKg(plate, ex.pulleyRatio);
-      const ratioMeta = db.PULLEY_RATIOS[ex.pulleyRatio];
-      const ratioText = ratioMeta ? ratioMeta.label : '1:1';
-      return 'Multifuerza Placa #' + plate + ' de 10 • ' + ratioText + ' → ' + effective.toFixed(1) + ' kg reales';
-    }
-    if (ex.unit === 'fase' && db) {
-      const phaseIdx = Math.max(0, Math.min(4, Math.round(Number(weightVal) || 0)));
-      const phaseObj = db.CALISTHENICS_PHASES[phaseIdx] || db.CALISTHENICS_PHASES[0];
-      return phaseObj.name;
-    }
-    if (ex.equipment.indexOf('Barra recta Sportiva') !== -1) {
-      return 'Barra Sportiva (~8 kg) + discos laterales sin rack (levantar desde suelo con bisagra limpia)';
-    }
-    if (ex.equipment.indexOf('mancuernas ajustables') !== -1) {
-      return 'Mancuernas ajustables (tope 10 kg c/u) • Si llegas al tope, progresa con pausa isométrica 2s';
-    }
-    return 'Control biomecánico estricto • Sin rebotes ni inercia';
-  }
-
-  function buildBiomechanicalSvg(svgType) {
-    const palettes = {
-      bg: '#151E2E',
-      grid: '#1C283B',
-      bone: '#94A3B8',
-      joint: '#F1F5F9',
-      vector: '#4EBA86',
-      accent: '#FFB347',
-      peak: '#DC766B'
+    return {
+      sets: Math.max(1, sets),
+      reps: Math.max(4, reps),
+      seconds: Math.max(15, seconds),
+      restSeconds: Math.max(15, restSeconds),
+      loadHint: (saved && saved.loadHint) || ex.loadHint || ''
     };
-
-    const diagrams = {
-      pulley_pull:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica tracción en polea">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<line x1="65" y1="12" x2="65" y2="108" stroke="' + palettes.grid + '" stroke-width="4"/>' +
-        '<circle cx="65" cy="18" r="7" fill="none" stroke="' + palettes.accent + '" stroke-width="2.5"/>' +
-        '<line x1="65" y1="18" x2="128" y2="42" stroke="' + palettes.accent + '" stroke-width="2" stroke-dasharray="4 2"/>' +
-        '<circle cx="136" cy="40" r="9" fill="' + palettes.joint + '"/>' +
-        '<line x1="136" y1="49" x2="132" y2="86" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="132" y1="86" x2="105" y2="88" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="134" y1="56" x2="112" y2="48" stroke="' + palettes.vector + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<path d="M154 44 L154 76 M148 68 L154 76 L160 68" stroke="' + palettes.vector + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
-        '<text x="166" y="64" fill="' + palettes.vector + '" font-size="11" font-weight="700">Escápulas ↓</text>' +
-        '</svg>',
-
-      low_row:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica remo polea baja">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<circle cx="52" cy="84" r="8" fill="none" stroke="' + palettes.accent + '" stroke-width="2.5"/>' +
-        '<line x1="60" y1="84" x2="128" y2="68" stroke="' + palettes.accent + '" stroke-width="2" stroke-dasharray="4 2"/>' +
-        '<circle cx="144" cy="36" r="9" fill="' + palettes.joint + '"/>' +
-        '<line x1="144" y1="45" x2="144" y2="88" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="144" y1="88" x2="96" y2="88" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="144" y1="56" x2="126" y2="68" stroke="' + palettes.vector + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<path d="M115 52 L162 52 M154 46 L162 52 L154 58" stroke="' + palettes.vector + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
-        '<text x="166" y="42" fill="' + palettes.vector + '" font-size="11" font-weight="700">Retracción 90°</text>' +
-        '</svg>',
-
-      machine_press:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica press sentado 1.5:1">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<line x1="82" y1="24" x2="82" y2="100" stroke="' + palettes.peak + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<circle cx="98" cy="38" r="9" fill="' + palettes.joint + '"/>' +
-        '<line x1="96" y1="47" x2="96" y2="86" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="98" y1="56" x2="148" y2="56" stroke="' + palettes.vector + '" stroke-width="4.5" stroke-linecap="round"/>' +
-        '<path d="M126 42 L172 42 M164 36 L172 42 L164 48" stroke="' + palettes.vector + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
-        '<text x="118" y="96" fill="' + palettes.accent + '" font-size="11" font-weight="700">Palanca 1.5:1 • Codos 45°</text>' +
-        '</svg>',
-
-      calisthenics_pull:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica dominadas TS 900">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<line x1="76" y1="20" x2="164" y2="20" stroke="' + palettes.accent + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<circle cx="120" cy="36" r="8" fill="' + palettes.joint + '"/>' +
-        '<line x1="120" y1="44" x2="120" y2="84" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="120" y1="52" x2="98" y2="22" stroke="' + palettes.vector + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<line x1="120" y1="52" x2="142" y2="22" stroke="' + palettes.vector + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<text x="148" y="72" fill="' + palettes.vector + '" font-size="11" font-weight="700">Excéntrica 5s</text>' +
-        '</svg>',
-
-      calisthenics_dip:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica fondos TS 900">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<line x1="74" y1="68" x2="166" y2="68" stroke="' + palettes.accent + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<circle cx="126" cy="30" r="8" fill="' + palettes.joint + '"/>' +
-        '<line x1="124" y1="38" x2="112" y2="76" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="120" y1="48" x2="104" y2="68" stroke="' + palettes.vector + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<text x="138" y="54" fill="' + palettes.vector + '" font-size="11" font-weight="700">Codo 90° máx</text>' +
-        '</svg>',
-
-      barbell_hinge:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica bisagra de cadera RDL">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<circle cx="148" cy="36" r="8" fill="' + palettes.joint + '"/>' +
-        '<line x1="142" y1="42" x2="96" y2="64" stroke="' + palettes.vector + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="96" y1="64" x2="108" y2="102" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="132" y1="48" x2="128" y2="86" stroke="' + palettes.accent + '" stroke-width="3" stroke-linecap="round"/>' +
-        '<circle cx="128" cy="88" r="7" fill="' + palettes.peak + '"/>' +
-        '<path d="M90 64 L64 64 M72 58 L64 64 L72 70" stroke="' + palettes.vector + '" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
-        '<text x="142" y="92" fill="' + palettes.vector + '" font-size="11" font-weight="700">Bisagra Cadera</text>' +
-        '</svg>',
-
-      squat:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica sentadilla profunda">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<circle cx="124" cy="30" r="8" fill="' + palettes.joint + '"/>' +
-        '<line x1="122" y1="38" x2="100" y2="74" stroke="' + palettes.vector + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="100" y1="74" x2="132" y2="72" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="132" y1="72" x2="124" y2="104" stroke="' + palettes.bone + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<text x="144" y="64" fill="' + palettes.vector + '" font-size="11" font-weight="700">Pausa 1s fondo</text>' +
-        '</svg>',
-
-      treadmill:
-        '<svg viewBox="0 0 240 120" width="100%" height="120" aria-label="Guía biomecánica caminadora BH Fitness">' +
-        '<rect width="240" height="120" rx="12" fill="' + palettes.bg + '"/>' +
-        '<line x1="52" y1="98" x2="188" y2="98" stroke="' + palettes.accent + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<circle cx="122" cy="30" r="8" fill="' + palettes.joint + '"/>' +
-        '<line x1="122" y1="38" x2="118" y2="70" stroke="' + palettes.vector + '" stroke-width="5" stroke-linecap="round"/>' +
-        '<line x1="118" y1="70" x2="100" y2="94" stroke="' + palettes.bone + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<line x1="118" y1="70" x2="138" y2="94" stroke="' + palettes.bone + '" stroke-width="4" stroke-linecap="round"/>' +
-        '<text x="142" y="54" fill="' + palettes.vector + '" font-size="11" font-weight="700">Postura Erguida</text>' +
-        '</svg>'
-    };
-
-    return diagrams[svgType] || diagrams.pulley_pull;
   }
 
-  async function requestWakeLock() {
-    const indicator = document.getElementById('wake-lock-indicator');
-    try {
-      if (global.navigator && 'wakeLock' in global.navigator) {
-        if (!wakeLockSentinel) {
-          wakeLockSentinel = await global.navigator.wakeLock.request('screen');
-          wakeLockSentinel.addEventListener('release', function () {
-            wakeLockSentinel = null;
-            if (indicator) {
-              indicator.classList.remove('active');
-            }
-          });
-        }
-        if (indicator) {
-          indicator.classList.add('active');
-          indicator.setAttribute('title', 'Pantalla activa (Wake Lock ON)');
-        }
+  // Fórmula automática obligatoria: Math.ceil(reps * t_rep * (1 + f_fatiga)) + b_transicion
+  function calculateSetWorkSeconds(ex, setZeroIndex, prescription) {
+    const buffer = ex && ex.setupBuffer === 6 ? 6 : 4;
+    if (ex && ex.isTreadmill) {
+      const useSoft =
+        (settings && settings.focus === 'suave') ||
+        (progressState && progressState.activeWildcard === 'wc_modo_suave');
+      const segs =
+        useSoft && Array.isArray(ex.treadmillSegmentsSoft)
+          ? ex.treadmillSegmentsSoft
+          : ex.treadmillSegments;
+      if (Array.isArray(segs) && segs.length > 0) {
+        return segs.reduce(function (acc, s) {
+          return acc + (Number(s.seconds) || 60);
+        }, 0);
       }
-    } catch (_) {
-      if (indicator) {
-        indicator.classList.remove('active');
+      return prescription.seconds || 180;
+    }
+
+    if (ex && ex.isTimed) {
+      const paceScale = settings && settings.pace === 'lento' ? 1.15 : 1.0;
+      return Math.ceil(prescription.seconds * paceScale) + buffer;
+    }
+
+    const paceKey = (settings && settings.pace) || 'medio';
+    const tRep = PACE_SECONDS[paceKey] || 4.0;
+    const fFatiga =
+      setZeroIndex <= 0
+        ? FATIGUE_FACTORS[0]
+        : setZeroIndex === 1
+        ? FATIGUE_FACTORS[1]
+        : FATIGUE_FACTORS[2];
+
+    return Math.ceil(prescription.reps * tRep * (1 + fFatiga)) + buffer;
+  }
+
+  function showUndoToast(message, undoCallback) {
+    const toast = byId('undo-toast');
+    const textEl = byId('undo-toast-text');
+    if (!toast || !textEl) return;
+
+    if (undoTimeoutId) {
+      clearTimeout(undoTimeoutId);
+      undoTimeoutId = null;
+    }
+
+    undoActionFn = typeof undoCallback === 'function' ? undoCallback : null;
+    const undoBtn = byId('btn-undo-action');
+    if (undoBtn) {
+      undoBtn.hidden = !undoActionFn;
+    }
+
+    textEl.textContent = message;
+    toast.hidden = false;
+
+    undoTimeoutId = setTimeout(function () {
+      toast.hidden = true;
+      undoActionFn = null;
+    }, 5500);
+  }
+
+  function hideUndoToast() {
+    const toast = byId('undo-toast');
+    if (toast) {
+      toast.hidden = true;
+    }
+    if (undoTimeoutId) {
+      clearTimeout(undoTimeoutId);
+      undoTimeoutId = null;
+    }
+    undoActionFn = null;
+  }
+
+  function openSheet(dialogId) {
+    const dlg = byId(dialogId);
+    if (!dlg) return;
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) {
+        dlg.showModal();
       }
-    }
-  }
-
-  function releaseWakeLock() {
-    const indicator = document.getElementById('wake-lock-indicator');
-    if (wakeLockSentinel) {
-      wakeLockSentinel.release().catch(function () {});
-      wakeLockSentinel = null;
-    }
-    if (indicator) {
-      indicator.classList.remove('active');
-    }
-  }
-
-  function stopAllTimers() {
-    if (warmupTimerInterval) {
-      clearInterval(warmupTimerInterval);
-      warmupTimerInterval = null;
-    }
-    if (activeSetTimerInterval) {
-      clearInterval(activeSetTimerInterval);
-      activeSetTimerInterval = null;
-    }
-    if (restTimerInterval) {
-      clearInterval(restTimerInterval);
-      restTimerInterval = null;
-    }
-    if (cooldownTimerInterval) {
-      clearInterval(cooldownTimerInterval);
-      cooldownTimerInterval = null;
-    }
-  }
-
-  function transitionTo(newState) {
-    currentMachineState = newState;
-
-    const screenMap = {
-      IDLE: 'screen-idle',
-      WARMUP: 'screen-warmup',
-      ACTIVE_SET: 'screen-active-set',
-      REST_TIMER: 'screen-rest',
-      COOLDOWN: 'screen-cooldown',
-      PEAK_END_SUMMARY: 'screen-summary'
-    };
-
-    const allScreens = document.querySelectorAll('.screen');
-    allScreens.forEach(function (scr) {
-      scr.classList.remove('active');
-    });
-
-    const targetId = screenMap[newState] || 'screen-idle';
-    const targetScreen = document.getElementById(targetId);
-    if (targetScreen) {
-      targetScreen.classList.add('active');
-    }
-
-    updateTopBar();
-
-    if (newState === STATES.IDLE) {
-      stopAllTimers();
-      releaseWakeLock();
-      renderIdleScreen();
     } else {
-      requestWakeLock();
-    }
-
-    if (global.window && typeof global.window.scrollTo === 'function') {
-      global.window.scrollTo({ top: 0, behavior: 'smooth' });
+      dlg.setAttribute('open', '');
     }
   }
 
-  function computeSessionProgressPercent() {
-    if (!activeSession || currentMachineState === STATES.IDLE) return 0;
-    if (currentMachineState === STATES.PEAK_END_SUMMARY) return 100;
-    if (currentMachineState === STATES.WARMUP) {
-      const totalWarm = activeSession.warmupIds.length || 1;
-      return Math.round(((activeSession.warmupIndex + 0.5) / totalWarm) * 15);
+  function closeSheet(dialogId) {
+    const dlg = byId(dialogId);
+    if (!dlg) return;
+    if (typeof dlg.close === 'function' && dlg.open) {
+      dlg.close();
+    } else {
+      dlg.removeAttribute('open');
     }
-    if (currentMachineState === STATES.COOLDOWN) {
-      return 92;
-    }
-    const totalSets = activeSession.totalPlannedSets || 1;
-    const doneSets = activeSession.completedSetsCount || 0;
-    return Math.min(88, 15 + Math.round((doneSets / totalSets) * 73));
-  }
-
-  function updateTopBar() {
-    const topBar = document.getElementById('top-bar');
-    const badge = document.getElementById('session-badge');
-    const progressBar = document.getElementById('session-progress-bar');
-    const progressFill = document.getElementById('session-progress-fill');
-    const emergencyBtn = document.getElementById('btn-emergency-express');
-    const soundBtn = document.getElementById('btn-sound-toggle');
-
-    if (topBar) {
-      topBar.setAttribute('data-machine-state', currentMachineState);
-    }
-
-    if (soundBtn && global.TitanAudio) {
-      const enabled = global.TitanAudio.isEnabled();
-      soundBtn.classList.toggle('muted', !enabled);
-      soundBtn.setAttribute('aria-pressed', String(enabled));
-    }
-
-    const pct = computeSessionProgressPercent();
-    if (progressBar) {
-      progressBar.setAttribute('aria-valuenow', String(pct));
-    }
-    if (progressFill) {
-      progressFill.style.width = pct + '%';
-    }
-
-    if (badge) {
-      if (currentMachineState === STATES.IDLE) {
-        badge.textContent = 'LISTO • RUTINA ' + (appState.selectedWorkout || appState.nextWorkout || 'A');
-        badge.classList.remove('live', 'express');
-      } else if (activeSession) {
-        const modeTag = activeSession.isExpress ? '⚡ EXPRESS 20M' : '🔥 SESIÓN ' + activeSession.workoutKey;
-        badge.textContent = modeTag + ' • ' + currentMachineState;
-        badge.classList.add('live');
-        badge.classList.toggle('express', Boolean(activeSession.isExpress));
-      }
-    }
-
-    if (emergencyBtn) {
-      const canConvert =
-        currentMachineState === STATES.WARMUP ||
-        currentMachineState === STATES.ACTIVE_SET ||
-        currentMachineState === STATES.REST_TIMER;
-      if (activeSession && activeSession.isExpress) {
-        emergencyBtn.hidden = true;
-        emergencyBtn.style.display = 'none';
-      } else {
-        emergencyBtn.hidden = !canConvert;
-        emergencyBtn.style.display = canConvert ? '' : 'none';
-      }
+    if (dialogId === 'dialog-bank') {
+      revokeBucketUrls('bankList');
+    } else if (dialogId === 'dialog-bank-form') {
+      revokeBucketUrls('bankForm');
     }
   }
 
-  function renderIdleScreen() {
-    const db = global.TitanDB;
-    if (!db) return;
+  function applyGlobalSettingsToDOM() {
+    if (!settings) return;
+    const font = settings.fontSize === 'large' ? 'large' : 'normal';
+    document.documentElement.setAttribute('data-font-size', font);
 
-    const rotationKey = appState.selectedWorkout || appState.nextWorkout || 'A';
-    const rotation = db.WORKOUT_ROTATIONS[rotationKey] || db.WORKOUT_ROTATIONS.A;
-
-    const titleEl = document.getElementById('idle-next-workout-title');
-    const subtitleEl = document.getElementById('idle-next-workout-subtitle');
-    const streakEl = document.getElementById('idle-streak-badge');
-    const couponsEl = document.getElementById('idle-coupons-count');
-    const selectorEl = document.getElementById('workout-selector');
-    const listEl = document.getElementById('idle-exercise-list');
-
-    if (titleEl) {
-      titleEl.textContent = rotation.name;
-    }
-    if (subtitleEl) {
-      const queueHint =
-        rotationKey === appState.nextWorkout
-          ? 'Siguiente en tu cola Zero-Guilt • '
-          : 'Vista previa seleccionada • ';
-      subtitleEl.textContent = queueHint + rotation.subtitle;
-    }
-    if (streakEl) {
-      const labelSpan = streakEl.querySelector('span');
-      if (labelSpan) {
-        labelSpan.textContent = 'Racha ' + (appState.streakCount || 0);
-      } else {
-        streakEl.textContent = '🔥 Racha ' + (appState.streakCount || 0);
-      }
-    }
-    if (couponsEl) {
-      couponsEl.textContent = String(appState.coupons || 0);
-    }
-
-    if (selectorEl) {
-      const tabs = selectorEl.querySelectorAll('.workout-tab');
-      tabs.forEach(function (tab) {
-        const key = tab.getAttribute('data-workout');
-        tab.classList.toggle('active', key === rotationKey);
+    if (global.TitanVoice) {
+      global.TitanVoice.setPreferences({
+        voiceGuide: Boolean(settings.voiceGuide),
+        soundFx: Boolean(settings.soundFx)
       });
     }
 
-    if (listEl) {
-      listEl.innerHTML = '';
-      rotation.main.forEach(function (exId, idx) {
-        const ex = db.getExerciseById(exId);
-        if (!ex) return;
-        const prog = getExerciseProgress(ex.id);
-        const isExpressPick = rotation.expressMain.indexOf(ex.id) !== -1;
-
-        const item = document.createElement('li');
-        item.className = 'exercise-preview-item';
-        item.innerHTML =
-          '<div class="exercise-preview-main">' +
-          '<span class="exercise-preview-index">' + (idx + 1) + '</span>' +
-          '<div class="exercise-preview-info">' +
-          '<div class="exercise-preview-name">' +
-          ex.name +
-          (isExpressPick ? ' <span class="express-pill">⚡ Express</span>' : '') +
-          '</div>' +
-          '<div class="exercise-preview-meta">' +
-          ex.equipment +
-          ' • ' +
-          ex.defaultSets +
-          'x' +
-          prog.reps +
-          ' • ' +
-          formatLoadLabel(ex, prog.weight) +
-          '</div>' +
-          '</div>' +
-          '</div>';
-        listEl.appendChild(item);
+    const paceGroup = byId('settings-pace-group');
+    if (paceGroup) {
+      paceGroup.querySelectorAll('.settings-pace-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-pace') === settings.pace);
       });
     }
-  }
 
-  function startWorkoutSession(isExpress) {
-    const db = global.TitanDB;
-    if (!db) return;
-
-    if (global.TitanAudio) {
-      global.TitanAudio.unlock();
-      global.TitanAudio.playSetStart();
+    const fontGroup = byId('settings-font-group');
+    if (fontGroup) {
+      fontGroup.querySelectorAll('.settings-font-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-font') === font);
+      });
     }
 
-    const workoutKey = appState.selectedWorkout || appState.nextWorkout || 'A';
-    const rotation = db.WORKOUT_ROTATIONS[workoutKey] || db.WORKOUT_ROTATIONS.A;
-    const mainIds = isExpress ? rotation.expressMain.slice() : rotation.main.slice();
-    const setsMultiplier = isExpress ? 2 : null;
+    const voiceChk = byId('toggle-voice-guide');
+    if (voiceChk) {
+      voiceChk.checked = Boolean(settings.voiceGuide);
+    }
 
-    let totalSets = 0;
-    mainIds.forEach(function (id) {
-      const ex = db.getExerciseById(id);
-      if (ex) {
-        totalSets += setsMultiplier || ex.defaultSets || 3;
+    const sfxChk = byId('toggle-sound-fx');
+    if (sfxChk) {
+      sfxChk.checked = Boolean(settings.soundFx);
+    }
+
+    syncMuteButtonUI();
+  }
+
+  function syncMuteButtonUI() {
+    const muteBtn = byId('btn-player-mute');
+    if (!muteBtn || !settings) return;
+    const isMuted = !settings.voiceGuide && !settings.soundFx;
+    muteBtn.classList.toggle('muted', isMuted);
+    muteBtn.setAttribute('data-muted', isMuted ? 'true' : 'false');
+  }
+
+  function switchTab(tabName) {
+    currentTab = tabName;
+    const views = {
+      calendario: 'view-calendario',
+      alimentacion: 'view-alimentacion',
+      rutina: 'view-rutina',
+      cupones: 'view-cupones',
+      ajustes: 'view-ajustes'
+    };
+
+    Object.keys(views).forEach(function (key) {
+      const el = byId(views[key]);
+      if (el) {
+        el.classList.toggle('active', key === tabName);
       }
     });
 
-    activeSession = {
-      workoutKey: workoutKey,
-      isExpress: Boolean(isExpress),
-      startedAt: Date.now(),
-      warmupIds: isExpress ? ['CARDIO_01', 'POST_01'] : rotation.warmup.slice(),
-      warmupIndex: 0,
-      warmupSecondsLeft: 300,
-      warmupRunning: false,
-      mainIds: mainIds,
-      exerciseIndex: 0,
-      setIndex: 1,
-      setsForCurrentExercise: 3,
-      currentWeight: 0,
-      currentReps: 10,
-      currentRpe: 'on_point',
-      currentSetElapsed: 0,
-      couponAppliedOnSet: false,
-      bonusRestSeconds: 0,
-      restSecondsTotal: 90,
-      restSecondsRemaining: 90,
-      lastProgressionMessage: '',
-      cooldownIds: isExpress ? ['POST_03', 'POST_04'] : rotation.cooldown.slice(),
-      cooldownChecked: {},
-      cooldownSecondsLeft: isExpress ? 90 : 180,
-      cooldownRunning: false,
-      totalPlannedSets: totalSets,
-      completedSetsCount: 0,
-      tonnageKg: 0,
-      cardioDistanceKm: isExpress ? 0.45 : 0.75,
-      loggedSets: [],
-      progressionsEarned: [],
-      couponEarnedThisSession: false
-    };
-
-    prepareWarmupStep(0);
-    transitionTo(STATES.WARMUP);
-  }
-
-  function switchSessionToExpress() {
-    const db = global.TitanDB;
-    if (!db) return;
-    if (!activeSession || currentMachineState === STATES.IDLE) {
-      startWorkoutSession(true);
-      return;
-    }
-    if (activeSession.isExpress) return;
-
-    const rotation = db.WORKOUT_ROTATIONS[activeSession.workoutKey] || db.WORKOUT_ROTATIONS.A;
-    activeSession.isExpress = true;
-    activeSession.mainIds = rotation.expressMain.slice();
-    activeSession.cooldownIds = ['POST_03', 'POST_04'];
-    activeSession.totalPlannedSets = activeSession.mainIds.length * 2;
-    activeSession.exerciseIndex = Math.min(activeSession.exerciseIndex, activeSession.mainIds.length - 1);
-    activeSession.setIndex = 1;
-
-    if (global.TitanAudio) {
-      global.TitanAudio.playCouponUsed();
+    const nav = byId('bottom-nav');
+    if (nav) {
+      nav.querySelectorAll('.nav-tab').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+      });
     }
 
-    if (currentMachineState === STATES.WARMUP) {
-      completeWarmupPhase();
-    } else {
-      loadActiveSetScreen(activeSession.exerciseIndex, 1);
-      transitionTo(STATES.ACTIVE_SET);
+    if (tabName === 'calendario') {
+      renderCalendarView();
+    } else if (tabName === 'alimentacion') {
+      renderAlimentacionView();
+    } else if (tabName === 'rutina') {
+      renderRutinaView();
+    } else if (tabName === 'cupones') {
+      renderCuponesView();
+    } else if (tabName === 'ajustes') {
+      applyGlobalSettingsToDOM();
+    }
+
+    if (typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }
 
-  function prepareWarmupStep(index) {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
+  // ==========================================================
+  // ONBOARDING (3 PASOS)
+  // ==========================================================
+  function showOnboardingStep(stepNum) {
+    [1, 2, 3].forEach(function (n) {
+      const stepEl = byId('onb-step-' + n);
+      if (stepEl) {
+        stepEl.classList.toggle('active', n === stepNum);
+      }
+    });
+  }
 
-    const list = activeSession.warmupIds;
-    const clampedIdx = Math.max(0, Math.min(list.length - 1, index));
-    activeSession.warmupIndex = clampedIdx;
+  function syncOnboardingSelections() {
+    const overlay = byId('onboarding-overlay');
+    if (!overlay || !settings) return;
 
-    if (warmupTimerInterval) {
-      clearInterval(warmupTimerInterval);
-      warmupTimerInterval = null;
+    overlay.querySelectorAll('.font-choice-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-font') === settings.fontSize);
+    });
+    overlay.querySelectorAll('.profile-choice-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-focus') === settings.focus);
+    });
+    overlay.querySelectorAll('.pace-choice-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-pace') === settings.pace);
+    });
+  }
+
+  // ==========================================================
+  // PESTAÑA RUTINA
+  // ==========================================================
+  function getWeekTrainedDatesSet() {
+    const trained = new Set();
+    historyList.forEach(function (item) {
+      if (item && item.date) {
+        trained.add(item.date);
+      }
+    });
+    return trained;
+  }
+
+  function daysSinceLastWorkout() {
+    if (!progressState || !progressState.lastWorkoutDate) {
+      return 0;
     }
-    activeSession.warmupRunning = false;
+    const last = parseIsoLocal(progressState.lastWorkoutDate);
+    const now = parseIsoLocal(toLocalDateIso(new Date()));
+    const diffMs = now.getTime() - last.getTime();
+    return Math.floor(diffMs / 86400000);
+  }
 
-    const ex = db.getExerciseById(list[clampedIdx]);
-    const defaultDur = ex && ex.durationSeconds ? ex.durationSeconds : 60;
-    activeSession.warmupSecondsLeft = defaultDur;
+  function renderWeekStrip() {
+    const strip = byId('week-strip');
+    if (!strip) return;
 
-    const badgeEl = document.getElementById('warmup-step-badge');
-    const titleEl = document.getElementById('warmup-title');
-    const equipEl = document.getElementById('warmup-equipment');
-    const prescEl = document.getElementById('warmup-prescription');
-    const cuesListEl = document.getElementById('warmup-cues-list');
-    const timerEl = document.getElementById('warmup-timer-display');
-    const toggleBtn = document.getElementById('btn-warmup-timer-toggle');
-    const prevBtn = document.getElementById('btn-warmup-prev');
-    const nextBtn = document.getElementById('btn-warmup-next');
+    const today = new Date();
+    const todayDow = today.getDay(); // 0 domingo, 1 lunes...
+    const diffToMonday = todayDow === 0 ? -6 : 1 - todayDow;
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMonday);
 
+    const trainedSet = getWeekTrainedDatesSet();
+    const todayIso = toLocalDateIso(today);
+
+    const dowIsoMap = {};
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      dowIsoMap[String(d.getDay())] = toLocalDateIso(d);
+    }
+
+    strip.querySelectorAll('.week-day').forEach(function (el) {
+      const dow = el.getAttribute('data-dow');
+      const dateIso = dowIsoMap[dow] || '';
+      const isDone = trainedSet.has(dateIso);
+      const isToday = dateIso === todayIso;
+      el.classList.toggle('done', isDone);
+      el.classList.toggle('today', isToday);
+    });
+  }
+
+  function renderRutinaView() {
+    if (!global.TitanData || !progressState || !settings) return;
+
+    renderWeekStrip();
+
+    const comebackBanner = byId('gentle-comeback-banner');
+    if (comebackBanner) {
+      const inactiveDays = daysSinceLastWorkout();
+      comebackBanner.hidden = !(progressState.completedTotal > 0 && inactiveDays >= 2);
+    }
+
+    const plan = global.TitanData.buildWorkoutPlan({
+      lastSessionIndex: progressState.lastSessionIndex,
+      completedTotal: progressState.completedTotal,
+      focus: settings.focus,
+      mode: 'completa',
+      activeWildcard: progressState.activeWildcard
+    });
+
+    const badgeEl = byId('today-workout-badge');
+    const titleEl = byId('today-workout-title');
+    const durEl = byId('today-workout-duration');
+    const musclesEl = byId('today-workout-muscles');
+    const blocksEl = byId('today-blocks-preview');
+    const wildcardEl = byId('today-active-wildcard');
+    const cardEl = byId('today-workout-card');
+
+    if (cardEl) {
+      cardEl.setAttribute('data-session-index', String(plan.sessionIndex));
+    }
     if (badgeEl) {
-      badgeEl.textContent = 'CALENTAMIENTO • PASO ' + (clampedIdx + 1) + ' DE ' + list.length;
-    }
-    if (titleEl && ex) {
-      titleEl.textContent = ex.name;
-    }
-    if (equipEl && ex) {
-      equipEl.textContent = ex.equipment;
-    }
-    if (prescEl && ex) {
-      prescEl.textContent = ex.tempo + ' • ' + formatLoadLabel(ex, ex.defaultWeight);
-    }
-    if (cuesListEl && ex) {
-      cuesListEl.innerHTML = '';
-      ex.cues.forEach(function (cue) {
-        const li = document.createElement('li');
-        li.textContent = cue;
-        cuesListEl.appendChild(li);
-      });
-    }
-    if (timerEl) {
-      timerEl.textContent = formatSeconds(activeSession.warmupSecondsLeft);
-    }
-    if (toggleBtn) {
-      toggleBtn.textContent = '▶ Iniciar Cronómetro';
-    }
-    if (prevBtn) {
-      prevBtn.disabled = clampedIdx === 0;
-    }
-    if (nextBtn) {
-      nextBtn.disabled = clampedIdx >= list.length - 1;
-    }
-    updateTopBar();
-  }
-
-  function toggleWarmupTimer() {
-    if (!activeSession) return;
-    const timerEl = document.getElementById('warmup-timer-display');
-    const toggleBtn = document.getElementById('btn-warmup-timer-toggle');
-
-    if (activeSession.warmupRunning) {
-      clearInterval(warmupTimerInterval);
-      warmupTimerInterval = null;
-      activeSession.warmupRunning = false;
-      if (toggleBtn) toggleBtn.textContent = '▶ Reanudar Cronómetro';
-      return;
-    }
-
-    activeSession.warmupRunning = true;
-    if (toggleBtn) toggleBtn.textContent = '⏸ Pausar Cronómetro';
-
-    warmupTimerInterval = setInterval(function () {
-      if (!activeSession) return;
-      activeSession.warmupSecondsLeft = Math.max(0, activeSession.warmupSecondsLeft - 1);
-      if (timerEl) {
-        timerEl.textContent = formatSeconds(activeSession.warmupSecondsLeft);
-      }
-      if (activeSession.warmupSecondsLeft <= 3 && activeSession.warmupSecondsLeft >= 0) {
-        if (global.TitanAudio) {
-          global.TitanAudio.playCountdownTick(activeSession.warmupSecondsLeft);
-        }
-      }
-      if (activeSession.warmupSecondsLeft <= 0) {
-        clearInterval(warmupTimerInterval);
-        warmupTimerInterval = null;
-        activeSession.warmupRunning = false;
-        if (toggleBtn) toggleBtn.textContent = '✓ Tiempo Completado';
-      }
-    }, 1000);
-  }
-
-  function completeWarmupPhase() {
-    if (!activeSession) return;
-    if (warmupTimerInterval) {
-      clearInterval(warmupTimerInterval);
-      warmupTimerInterval = null;
-    }
-    loadActiveSetScreen(0, 1);
-    transitionTo(STATES.ACTIVE_SET);
-  }
-
-  function loadActiveSetScreen(exerciseIdx, setNumber) {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-
-    const exId = activeSession.mainIds[exerciseIdx];
-    const ex = db.getExerciseById(exId);
-    if (!ex) return;
-
-    const prog = getExerciseProgress(ex.id);
-    const totalSetsForEx = activeSession.isExpress ? 2 : ex.defaultSets || 3;
-
-    activeSession.exerciseIndex = exerciseIdx;
-    activeSession.setIndex = setNumber;
-    activeSession.setsForCurrentExercise = totalSetsForEx;
-    activeSession.currentWeight = prog.weight;
-    activeSession.currentReps = prog.reps;
-    activeSession.currentRpe = prog.lastRpe || 'on_point';
-    activeSession.currentSetElapsed = 0;
-    activeSession.couponAppliedOnSet = false;
-
-    if (activeSetTimerInterval) {
-      clearInterval(activeSetTimerInterval);
-    }
-    const elapsedEl = document.getElementById('active-set-elapsed');
-    if (elapsedEl) {
-      elapsedEl.textContent = '00:00';
-    }
-    activeSetTimerInterval = setInterval(function () {
-      if (!activeSession || currentMachineState !== STATES.ACTIVE_SET) return;
-      activeSession.currentSetElapsed += 1;
-      if (elapsedEl) {
-        elapsedEl.textContent = formatSeconds(activeSession.currentSetElapsed);
-      }
-    }, 1000);
-
-    renderActiveSetDetails(ex);
-    if (global.TitanAudio) {
-      global.TitanAudio.playSetStart();
-    }
-  }
-
-  function renderActiveSetDetails(ex) {
-    if (!activeSession || !ex) return;
-
-    const idxEl = document.getElementById('active-exercise-index');
-    const setBadgeEl = document.getElementById('active-set-badge');
-    const muscleEl = document.getElementById('active-muscle-tag');
-    const nameEl = document.getElementById('active-exercise-name');
-    const equipEl = document.getElementById('active-equipment-pill');
-    const plateHintEl = document.getElementById('active-plate-hint');
-    const tempoEl = document.getElementById('active-tempo-badge');
-    const visualEl = document.getElementById('active-visual-guide');
-    const cuesEl = document.getElementById('active-cues-list');
-    const mistakeEl = document.getElementById('active-mistake-text');
-    const couponBarEl = document.getElementById('active-coupon-bar');
-    const couponTextEl = document.getElementById('active-coupon-text');
-    const useCouponBtn = document.getElementById('btn-use-coupon');
-    const weightValEl = document.getElementById('active-weight-value');
-    const repsValEl = document.getElementById('active-reps-value');
-    const rpeSelectorEl = document.getElementById('rpe-selector');
-
-    if (idxEl) {
-      idxEl.textContent =
-        'EJERCICIO ' + (activeSession.exerciseIndex + 1) + ' / ' + activeSession.mainIds.length;
-    }
-    if (setBadgeEl) {
-      setBadgeEl.textContent =
-        'SERIE ' + activeSession.setIndex + ' DE ' + activeSession.setsForCurrentExercise;
-    }
-    if (muscleEl) {
-      muscleEl.textContent = ex.muscle;
-    }
-    if (nameEl) {
-      nameEl.textContent = ex.name;
-    }
-    if (equipEl) {
-      equipEl.textContent = ex.equipment;
-    }
-    if (plateHintEl) {
-      plateHintEl.textContent = formatPlateHint(ex, activeSession.currentWeight);
-    }
-    if (tempoEl) {
-      tempoEl.textContent = 'Tempo ' + ex.tempo;
-    }
-    if (visualEl) {
-      visualEl.innerHTML = buildBiomechanicalSvg(ex.svgType);
-    }
-    if (cuesEl) {
-      cuesEl.innerHTML = '';
-      ex.cues.forEach(function (cue) {
-        const li = document.createElement('li');
-        li.textContent = cue;
-        cuesEl.appendChild(li);
-      });
-    }
-    if (mistakeEl) {
-      mistakeEl.textContent = '⚠️ Evita: ' + ex.commonMistake;
-    }
-
-    if (couponBarEl) {
-      if (appState.coupons > 0 && !activeSession.couponAppliedOnSet) {
-        couponBarEl.hidden = false;
-        couponBarEl.style.display = '';
-        if (couponTextEl) {
-          couponTextEl.textContent =
-            '🎟️ ' + appState.coupons + ' cupón(es): Canjea -2 reps o +15s descanso sin culpa';
-        }
-        if (useCouponBtn) {
-          useCouponBtn.disabled = false;
-        }
-      } else if (activeSession.couponAppliedOnSet) {
-        couponBarEl.hidden = false;
-        couponBarEl.style.display = '';
-        if (couponTextEl) {
-          couponTextEl.textContent = '✓ Cupón Zero-Guilt activo: -2 reps y +15s descanso aplicados';
-        }
-        if (useCouponBtn) {
-          useCouponBtn.disabled = true;
-        }
-      } else {
-        couponBarEl.hidden = true;
-        couponBarEl.style.display = 'none';
-      }
-    }
-
-    if (weightValEl) {
-      if (ex.unit === 'fase') {
-        weightValEl.textContent = 'Fase ' + Math.round(activeSession.currentWeight);
-      } else if (ex.unit === 'bw' && activeSession.currentWeight === 0) {
-        weightValEl.textContent = 'BW';
-      } else {
-        weightValEl.textContent = Number(activeSession.currentWeight).toFixed(1) + ' ' + ex.unit;
-      }
-    }
-    if (repsValEl) {
-      repsValEl.textContent = String(activeSession.currentReps);
-    }
-
-    if (rpeSelectorEl) {
-      const btns = rpeSelectorEl.querySelectorAll('.rpe-btn');
-      btns.forEach(function (btn) {
-        const rpe = btn.getAttribute('data-rpe');
-        btn.classList.toggle('active', rpe === activeSession.currentRpe);
-      });
-    }
-  }
-
-  function adjustActiveWeight(deltaDirection) {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-    const ex = db.getExerciseById(activeSession.mainIds[activeSession.exerciseIndex]);
-    if (!ex) return;
-
-    if (ex.pulleyRatio) {
-      const currentPlate = db.getPlateForEffectiveKg(activeSession.currentWeight, ex.pulleyRatio);
-      const nextPlate = Math.max(1, Math.min(10, currentPlate + deltaDirection));
-      activeSession.currentWeight = db.getEffectiveWeightKg(nextPlate, ex.pulleyRatio);
-    } else if (ex.unit === 'fase') {
-      const nextPhase = Math.max(0, Math.min(4, Math.round(activeSession.currentWeight) + deltaDirection));
-      activeSession.currentWeight = nextPhase;
-    } else if (ex.equipment.indexOf('8lb') !== -1) {
-      activeSession.currentWeight = Math.max(0, Number((activeSession.currentWeight + deltaDirection * 1.8).toFixed(1)));
-    } else {
-      const step = ex.equipment.indexOf('Barra recta') !== -1 ? 2.5 : 1.0;
-      activeSession.currentWeight = Math.max(0, Number((activeSession.currentWeight + deltaDirection * step).toFixed(1)));
-    }
-
-    renderActiveSetDetails(ex);
-  }
-
-  function adjustActiveReps(delta) {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-    const ex = db.getExerciseById(activeSession.mainIds[activeSession.exerciseIndex]);
-    if (!ex) return;
-
-    activeSession.currentReps = Math.max(1, Math.min(50, activeSession.currentReps + delta));
-    renderActiveSetDetails(ex);
-  }
-
-  function swapActiveExercise() {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-    const currentId = activeSession.mainIds[activeSession.exerciseIndex];
-    const currentEx = db.getExerciseById(currentId);
-    if (!currentEx) return;
-
-    const pool =
-      currentEx.alternatives && currentEx.alternatives.length > 0
-        ? currentEx.alternatives
-        : db
-            .getExercisesByCategory(currentEx.category)
-            .map(function (item) {
-              return item.id;
-            })
-            .filter(function (id) {
-              return id !== currentId;
-            });
-
-    if (!pool.length) return;
-    const replacementId = pool[0];
-    activeSession.mainIds[activeSession.exerciseIndex] = replacementId;
-    loadActiveSetScreen(activeSession.exerciseIndex, activeSession.setIndex);
-  }
-
-  function applyIntrinsicCoupon() {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-    if (appState.coupons <= 0 || activeSession.couponAppliedOnSet) return;
-
-    appState.coupons -= 1;
-    activeSession.couponAppliedOnSet = true;
-    activeSession.currentReps = Math.max(3, activeSession.currentReps - 2);
-    activeSession.bonusRestSeconds += 15;
-    saveState();
-
-    if (global.TitanAudio) {
-      global.TitanAudio.playCouponUsed();
-    }
-
-    const ex = db.getExerciseById(activeSession.mainIds[activeSession.exerciseIndex]);
-    renderActiveSetDetails(ex);
-  }
-
-  function evaluateProgressiveOverload(ex) {
-    const db = global.TitanDB;
-    if (!db || !ex) return '';
-
-    const prog = getExerciseProgress(ex.id);
-    const prevWeight = prog.weight;
-    const prevReps = prog.reps;
-
-    prog.weight = activeSession.currentWeight;
-    prog.reps = activeSession.currentReps;
-    prog.lastRpe = activeSession.currentRpe;
-
-    const topReps = ex.maxReps || ex.defaultReps || 12;
-    const rpeQualifies =
-      activeSession.currentRpe === 'easy' || activeSession.currentRpe === 'on_point';
-
-    if (activeSession.currentReps >= topReps && rpeQualifies) {
-      prog.consecutiveTopHits = (prog.consecutiveTopHits || 0) + 1;
-    } else if (activeSession.currentRpe === 'limit') {
-      prog.consecutiveTopHits = 0;
-    }
-
-    let alertMsg = '';
-
-    if (prog.consecutiveTopHits >= 2) {
-      prog.consecutiveTopHits = 0;
-      if (ex.pulleyRatio) {
-        const curPlate = db.getPlateForEffectiveKg(prog.weight, ex.pulleyRatio);
-        if (curPlate < 10) {
-          const nextPlate = curPlate + 1;
-          prog.weight = db.getEffectiveWeightKg(nextPlate, ex.pulleyRatio);
-          prog.reps = ex.minReps || ex.defaultReps;
-          alertMsg =
-            '🚀 Sobrecarga Progresiva: ' +
-            ex.name +
-            ' sube a Placa #' +
-            nextPlate +
-            ' (' +
-            prog.weight.toFixed(1) +
-            ' kg)';
-        } else {
-          prog.reps = topReps + 2;
-          alertMsg = '🚀 Sobrecarga Progresiva: ' + ex.name + ' promueve a ' + prog.reps + ' reps';
-        }
-      } else if (ex.unit === 'fase') {
-        const nextPhase = Math.min(4, Math.round(prog.weight) + 1);
-        prog.weight = nextPhase;
-        appState.calisthenicsPhase = Math.max(appState.calisthenicsPhase || 1, nextPhase);
-        alertMsg =
-          '🚀 Desbloqueo Calistenia TS-900: ' + ex.name + ' avanza a Fase ' + nextPhase;
-      } else if (ex.unit === 'kg') {
-        const isDumbbellCapped =
-          ex.equipment.indexOf('mancuernas ajustables') !== -1 && prog.weight >= 10;
-        if (isDumbbellCapped) {
-          prog.reps = topReps + 2;
-          alertMsg =
-            '🚀 Tope 10kg alcanzado en ' +
-            ex.name +
-            ': promueve a ' +
-            prog.reps +
-            ' reps con pausa isométrica 2s';
-        } else {
-          const step = ex.equipment.indexOf('Barra recta') !== -1 ? 2.5 : 1.0;
-          prog.weight = Number((prog.weight + step).toFixed(1));
-          prog.reps = ex.minReps || ex.defaultReps;
-          alertMsg =
-            '🚀 Sobrecarga Progresiva: ' +
-            ex.name +
-            ' sube a ' +
-            prog.weight.toFixed(1) +
-            ' kg';
-        }
-      } else {
-        prog.reps = prevReps + 2;
-        alertMsg =
-          '🚀 Sobrecarga Progresiva: ' + ex.name + ' sube a ' + prog.reps + ' repeticiones';
-      }
-    } else if (activeSession.currentRpe === 'easy' && prog.reps < topReps) {
-      prog.reps = Math.min(topReps, prevReps + 1);
-      alertMsg = '📈 Ajuste predictivo: ' + ex.name + ' → ' + prog.reps + ' reps objetivo';
-    }
-
-    if (alertMsg) {
-      prog.lastPromotionNote = alertMsg;
-      activeSession.progressionsEarned.push(alertMsg);
-    }
-
-    saveState();
-    return alertMsg;
-  }
-
-  function confirmActiveSet() {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-
-    if (activeSetTimerInterval) {
-      clearInterval(activeSetTimerInterval);
-      activeSetTimerInterval = null;
-    }
-
-    const exId = activeSession.mainIds[activeSession.exerciseIndex];
-    const ex = db.getExerciseById(exId);
-    if (!ex) return;
-
-    const effectiveLoadForTonnage =
-      ex.unit === 'kg'
-        ? activeSession.currentWeight
-        : ex.unit === 'fase' || ex.unit === 'bw'
-        ? 45
-        : 0;
-
-    activeSession.tonnageKg += Math.round(effectiveLoadForTonnage * activeSession.currentReps);
-    activeSession.completedSetsCount += 1;
-
-    activeSession.loggedSets.push({
-      exerciseId: ex.id,
-      exerciseName: ex.name,
-      setNumber: activeSession.setIndex,
-      weight: activeSession.currentWeight,
-      reps: activeSession.currentReps,
-      rpe: activeSession.currentRpe,
-      elapsedSeconds: activeSession.currentSetElapsed
-    });
-
-    const isLastSetOfExercise =
-      activeSession.setIndex >= activeSession.setsForCurrentExercise;
-    const isLastExercise =
-      activeSession.exerciseIndex >= activeSession.mainIds.length - 1;
-
-    let progressionMsg = '';
-    if (isLastSetOfExercise) {
-      progressionMsg = evaluateProgressiveOverload(ex);
-    } else {
-      const prog = getExerciseProgress(ex.id);
-      prog.weight = activeSession.currentWeight;
-      prog.reps = activeSession.currentReps;
-      prog.lastRpe = activeSession.currentRpe;
-      saveState();
-    }
-
-    activeSession.lastProgressionMessage = progressionMsg;
-
-    if (isLastSetOfExercise && isLastExercise) {
-      startCooldownPhase();
-      return;
-    }
-
-    const baseRest = activeSession.isExpress ? 60 : ex.restSeconds || 90;
-    const totalRest = baseRest + (activeSession.bonusRestSeconds || 0);
-    activeSession.bonusRestSeconds = 0;
-
-    startRestPhase(totalRest, isLastSetOfExercise);
-  }
-
-  function startRestPhase(durationSeconds, advanceToNextExercise) {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-
-    activeSession.advanceToNextExerciseAfterRest = Boolean(advanceToNextExercise);
-    activeSession.restSecondsTotal = Math.max(15, durationSeconds);
-    activeSession.restSecondsRemaining = activeSession.restSecondsTotal;
-
-    const nextExIndex = advanceToNextExercise
-      ? activeSession.exerciseIndex + 1
-      : activeSession.exerciseIndex;
-    const nextSetNum = advanceToNextExercise ? 1 : activeSession.setIndex + 1;
-    const nextEx = db.getExerciseById(activeSession.mainIds[nextExIndex]);
-    const nextProg = nextEx ? getExerciseProgress(nextEx.id) : null;
-
-    const nextTitleEl = document.getElementById('rest-next-title');
-    const nextLoadEl = document.getElementById('rest-next-load');
-    const alertEl = document.getElementById('rest-progression-alert');
-    const statusLabelEl = document.getElementById('rest-status-label');
-
-    if (nextTitleEl && nextEx) {
-      nextTitleEl.textContent =
-        nextEx.name + ' (Serie ' + nextSetNum + ')';
-    }
-    if (nextLoadEl && nextEx && nextProg) {
-      nextLoadEl.textContent =
-        nextEx.equipment +
-        ' • ' +
-        formatLoadLabel(nextEx, nextProg.weight) +
-        ' × ' +
-        nextProg.reps +
-        ' reps';
-    }
-    if (alertEl) {
-      if (activeSession.lastProgressionMessage) {
-        alertEl.textContent = activeSession.lastProgressionMessage;
-        alertEl.hidden = false;
-        alertEl.style.display = '';
-      } else {
-        alertEl.textContent = 'Respira nasal 4s-6s y recupera ATP-PCr';
-        alertEl.hidden = false;
-        alertEl.style.display = '';
-      }
-    }
-    if (statusLabelEl) {
-      statusLabelEl.textContent = 'RECUPERACIÓN ACTIVA';
-    }
-
-    updateRestRingUI();
-    transitionTo(STATES.REST_TIMER);
-
-    if (restTimerInterval) {
-      clearInterval(restTimerInterval);
-    }
-    restTimerInterval = setInterval(function () {
-      if (!activeSession || currentMachineState !== STATES.REST_TIMER) return;
-      activeSession.restSecondsRemaining = Math.max(0, activeSession.restSecondsRemaining - 1);
-      updateRestRingUI();
-
-      if (
-        activeSession.restSecondsRemaining <= 3 &&
-        activeSession.restSecondsRemaining >= 0
-      ) {
-        if (global.TitanAudio) {
-          global.TitanAudio.playCountdownTick(activeSession.restSecondsRemaining);
-        }
-      }
-
-      if (activeSession.restSecondsRemaining <= 0) {
-        clearInterval(restTimerInterval);
-        restTimerInterval = null;
-        finishRestPhase();
-      }
-    }, 1000);
-  }
-
-  function updateRestRingUI() {
-    if (!activeSession) return;
-    const rem = activeSession.restSecondsRemaining;
-    const total = Math.max(1, activeSession.restSecondsTotal);
-    const fraction = Math.max(0, Math.min(1, rem / total));
-    const offset = Number((RING_CIRCUMFERENCE * (1 - fraction)).toFixed(2));
-
-    const svgRing = document.getElementById('rest-svg-ring');
-    const ringTrack = document.getElementById('rest-ring-track');
-    const ringProgress = document.getElementById('rest-ring-progress');
-    const timeEl = document.getElementById('rest-time-remaining');
-    const statusEl = document.getElementById('rest-status-label');
-
-    if (svgRing) {
-      svgRing.setAttribute('data-urgent', rem <= 5 ? 'true' : 'false');
-    }
-    if (ringTrack) {
-      ringTrack.setAttribute('r', '110');
-    }
-    if (ringProgress) {
-      ringProgress.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
-      ringProgress.setAttribute('stroke-dashoffset', String(offset));
-    }
-    if (timeEl) {
-      timeEl.textContent = formatSeconds(rem);
-    }
-    if (statusEl) {
-      statusEl.textContent = rem <= 3 ? '¡A LA CARGA!' : 'RECUPERACIÓN ATP';
-    }
-  }
-
-  function adjustRestTimer(deltaSeconds) {
-    if (!activeSession || currentMachineState !== STATES.REST_TIMER) return;
-    activeSession.restSecondsRemaining = Math.max(
-      0,
-      activeSession.restSecondsRemaining + deltaSeconds
-    );
-    activeSession.restSecondsTotal = Math.max(
-      activeSession.restSecondsTotal,
-      activeSession.restSecondsRemaining
-    );
-    updateRestRingUI();
-    if (activeSession.restSecondsRemaining <= 0) {
-      finishRestPhase();
-    }
-  }
-
-  function finishRestPhase() {
-    if (!activeSession) return;
-    if (restTimerInterval) {
-      clearInterval(restTimerInterval);
-      restTimerInterval = null;
-    }
-
-    if (activeSession.advanceToNextExerciseAfterRest) {
-      loadActiveSetScreen(activeSession.exerciseIndex + 1, 1);
-    } else {
-      loadActiveSetScreen(activeSession.exerciseIndex, activeSession.setIndex + 1);
-    }
-    transitionTo(STATES.ACTIVE_SET);
-  }
-
-  function startCooldownPhase() {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-
-    stopAllTimers();
-    const badgeEl = document.getElementById('cooldown-step-badge');
-    const titleEl = document.getElementById('cooldown-title');
-    const subtitleEl = document.getElementById('cooldown-subtitle');
-    const checklistEl = document.getElementById('cooldown-checklist');
-    const timerEl = document.getElementById('cooldown-timer-display');
-    const toggleBtn = document.getElementById('btn-cooldown-timer-toggle');
-
-    if (badgeEl) {
-      badgeEl.textContent = 'FASE FINAL • DESCOMPRESIÓN ESPINAL';
+      badgeEl.textContent = plan.badge;
     }
     if (titleEl) {
-      titleEl.textContent = 'Enfriamiento & Higiene Postural';
-    }
-    if (subtitleEl) {
-      subtitleEl.textContent =
-        'Marca cada hito de descompresión en Training Station 900 y Mat gris';
-    }
-    if (timerEl) {
-      timerEl.textContent = formatSeconds(activeSession.cooldownSecondsLeft);
-    }
-    if (toggleBtn) {
-      toggleBtn.textContent = '▶ Iniciar Reloj de Enfriamiento';
-    }
-
-    if (checklistEl) {
-      checklistEl.innerHTML = '';
-      activeSession.cooldownIds.forEach(function (id) {
-        const ex = db.getExerciseById(id);
-        if (!ex) return;
-        const li = document.createElement('li');
-        li.className = 'cooldown-check-row';
-        li.innerHTML =
-          '<label class="cooldown-check-item">' +
-          '<input type="checkbox" data-cooldown-id="' +
-          ex.id +
-          '" />' +
-          '<div class="cooldown-check-text">' +
-          '<strong>' +
-          ex.name +
-          '</strong>' +
-          '<span> ' +
-          ex.equipment +
-          ' • ' +
-          ex.tempo +
-          '</span>' +
-          '</div>' +
-          '</label>';
-        checklistEl.appendChild(li);
-      });
-    }
-
-    transitionTo(STATES.COOLDOWN);
-  }
-
-  function toggleCooldownTimer() {
-    if (!activeSession) return;
-    const timerEl = document.getElementById('cooldown-timer-display');
-    const toggleBtn = document.getElementById('btn-cooldown-timer-toggle');
-
-    if (activeSession.cooldownRunning) {
-      clearInterval(cooldownTimerInterval);
-      cooldownTimerInterval = null;
-      activeSession.cooldownRunning = false;
-      if (toggleBtn) toggleBtn.textContent = '▶ Reanudar Reloj';
-      return;
-    }
-
-    activeSession.cooldownRunning = true;
-    if (toggleBtn) toggleBtn.textContent = '⏸ Pausar Reloj';
-
-    cooldownTimerInterval = setInterval(function () {
-      if (!activeSession) return;
-      activeSession.cooldownSecondsLeft = Math.max(0, activeSession.cooldownSecondsLeft - 1);
-      if (timerEl) {
-        timerEl.textContent = formatSeconds(activeSession.cooldownSecondsLeft);
-      }
-      if (activeSession.cooldownSecondsLeft <= 0) {
-        clearInterval(cooldownTimerInterval);
-        cooldownTimerInterval = null;
-        activeSession.cooldownRunning = false;
-        if (toggleBtn) toggleBtn.textContent = '✓ Enfriamiento Listo';
-      }
-    }, 1000);
-  }
-
-  function finishWorkoutToSummary() {
-    const db = global.TitanDB;
-    if (!db || !activeSession) return;
-
-    stopAllTimers();
-
-    const durationMins = Math.max(
-      1,
-      Math.round((Date.now() - activeSession.startedAt) / 60000)
-    );
-
-    appState.totalSessions = (appState.totalSessions || 0) + 1;
-    appState.streakCount = (appState.streakCount || 0) + 1;
-    appState.lastSessionDate = getTodayIso();
-
-    const nextKey = db.getNextRotationKey(activeSession.workoutKey);
-    appState.nextWorkout = nextKey;
-    appState.selectedWorkout = nextKey;
-
-    if (appState.streakCount % 2 === 0) {
-      appState.coupons = (appState.coupons || 0) + 1;
-      activeSession.couponEarnedThisSession = true;
-    }
-
-    appState.history.unshift({
-      date: getTodayIso(),
-      workoutKey: activeSession.workoutKey,
-      isExpress: activeSession.isExpress,
-      durationMins: durationMins,
-      tonnageKg: activeSession.tonnageKg,
-      setsCompleted: activeSession.completedSetsCount,
-      distanceKm: activeSession.cardioDistanceKm,
-      progressions: activeSession.progressionsEarned.slice()
-    });
-    if (appState.history.length > 60) {
-      appState.history.length = 60;
-    }
-
-    saveState();
-
-    if (global.TitanAudio) {
-      global.TitanAudio.playVictoryChord();
-    }
-
-    const titleEl = document.getElementById('summary-title');
-    const subEl = document.getElementById('summary-subtitle');
-    const modeBadgeEl = document.getElementById('summary-mode-badge');
-    const tonnageEl = document.getElementById('summary-tonnage');
-    const durEl = document.getElementById('summary-duration');
-    const setsEl = document.getElementById('summary-sets-completed');
-    const distEl = document.getElementById('summary-distance');
-    const progListEl = document.getElementById('summary-progressions-list');
-    const rewardCardEl = document.getElementById('summary-reward-card');
-    const couponEarnedEl = document.getElementById('summary-coupon-earned');
-
-    if (titleEl) {
-      titleEl.textContent = '¡Sesión ' + activeSession.workoutKey + ' Completada!';
-    }
-    if (subEl) {
-      subEl.textContent =
-        'Cola Zero-Guilt actualizada → Próxima sesión: Rutina ' + appState.nextWorkout;
-    }
-    if (modeBadgeEl) {
-      modeBadgeEl.textContent = activeSession.isExpress
-        ? '⚡ MODO EXPRESS 20 MIN (100% CRÉDITO SEMANAL)'
-        : '🔥 SESIÓN ESTÁNDAR COMPLETA';
-    }
-    if (tonnageEl) {
-      tonnageEl.textContent = activeSession.tonnageKg.toLocaleString();
+      titleEl.textContent = plan.title;
     }
     if (durEl) {
-      durEl.textContent = durationMins + ' min';
+      durEl.textContent = plan.durationLabel;
     }
-    if (setsEl) {
-      setsEl.textContent = String(activeSession.completedSetsCount);
-    }
-    if (distEl) {
-      distEl.textContent = activeSession.cardioDistanceKm.toFixed(2) + ' km';
+    if (musclesEl) {
+      musclesEl.textContent = plan.muscles.join(' · ');
     }
 
-    if (progListEl) {
-      progListEl.innerHTML = '';
-      if (activeSession.progressionsEarned.length > 0) {
-        activeSession.progressionsEarned.forEach(function (msg) {
-          const li = document.createElement('li');
-          li.textContent = msg;
-          progListEl.appendChild(li);
+    if (blocksEl) {
+      blocksEl.innerHTML = '';
+      plan.blocks.forEach(function (block, idx) {
+        const row = document.createElement('div');
+        const countLabel =
+          block.exerciseIds.length === 1
+            ? '1 bloque guiado'
+            : block.exerciseIds.length + ' movimientos';
+        row.innerHTML =
+          '<span>' +
+          (idx + 1) +
+          '. ' +
+          block.label +
+          '</span>' +
+          '<span class="badge badge-green">' +
+          countLabel +
+          '</span>';
+        blocksEl.appendChild(row);
+      });
+    }
+
+    if (wildcardEl) {
+      if (progressState.activeWildcard) {
+        const wcObj = global.TitanData.WILDCARDS_CATALOG.find(function (w) {
+          return w.id === progressState.activeWildcard;
         });
+        wildcardEl.textContent = wcObj ? wcObj.badge : '🌿 Comodín activo para hoy';
+        wildcardEl.hidden = false;
       } else {
-        const li = document.createElement('li');
-        li.textContent =
-          '✓ Cargas consolidadas con técnica limpia. Mantén RPE <= En el Punto en la siguiente sesión para promover placa/carga.';
-        progListEl.appendChild(li);
+        wildcardEl.hidden = true;
+      }
+    }
+  }
+
+  // ==========================================================
+  // PESTAÑA CALENDARIO
+  // ==========================================================
+  function renderCalendarView() {
+    const labelEl = byId('cal-month-label');
+    const summaryEl = byId('cal-month-summary');
+    const gridEl = byId('cal-grid');
+    if (!labelEl || !gridEl) return;
+
+    const year = calendarCursor.year;
+    const month = calendarCursor.month;
+    labelEl.textContent = MONTH_NAMES[month] + ' ' + year;
+
+    const firstDay = new Date(year, month, 1);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const startOffset = (firstDay.getDay() + 6) % 7; // Lunes = 0
+
+    const sessionsByDate = {};
+    let monthSessionsCount = 0;
+    historyList.forEach(function (entry) {
+      if (!entry || !entry.date) return;
+      if (!sessionsByDate[entry.date]) {
+        sessionsByDate[entry.date] = [];
+      }
+      sessionsByDate[entry.date].push(entry);
+      const d = parseIsoLocal(entry.date);
+      if (d.getFullYear() === year && d.getMonth() === month) {
+        monthSessionsCount += 1;
+      }
+    });
+
+    if (summaryEl) {
+      if (monthSessionsCount === 0) {
+        summaryEl.textContent = 'Cada día es una buena oportunidad para moverte.';
+      } else if (monthSessionsCount === 1) {
+        summaryEl.textContent = 'Llevas 1 entrenamiento este mes. ¡Buen comienzo!';
+      } else {
+        summaryEl.textContent =
+          'Llevas ' + monthSessionsCount + ' entrenamientos este mes. ¡Excelente constancia!';
       }
     }
 
-    if (rewardCardEl && couponEarnedEl) {
-      rewardCardEl.style.display = '';
-      if (activeSession.couponEarnedThisSession) {
-        couponEarnedEl.textContent =
-          '🎟️ +1 Cupón Intrínseco desbloqueado por racha (' +
-          appState.coupons +
-          ' disponibles)';
-      } else {
-        couponEarnedEl.textContent =
-          '🔥 Racha activa de ' +
-          appState.streakCount +
-          ' sesiones • Cupones disponibles: ' +
-          appState.coupons;
-      }
+    const todayIso = toLocalDateIso(new Date());
+    gridEl.innerHTML = '';
+
+    for (let b = 0; b < startOffset; b += 1) {
+      const emptyCell = document.createElement('div');
+      emptyCell.className = 'cal-day empty';
+      emptyCell.setAttribute('aria-hidden', 'true');
+      gridEl.appendChild(emptyCell);
     }
 
-    transitionTo(STATES.PEAK_END_SUMMARY);
-  }
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
+      const dateIso =
+        year +
+        '-' +
+        String(month + 1).padStart(2, '0') +
+        '-' +
+        String(dayNum).padStart(2, '0');
 
-  function renderPlateCalcModal() {
-    const db = global.TitanDB;
-    const container = document.getElementById('plate-calc-content');
-    if (!db || !container) return;
+      const daySessions = sessionsByDate[dateIso] || [];
+      const dayHabits = allHabitsMap[dateIso] || null;
+      const hasHabits = Boolean(
+        dayHabits &&
+          (dayHabits.agua ||
+            dayHabits.fibra ||
+            dayHabits.cara_lavar ||
+            dayHabits.cara_productos)
+      );
 
-    let html =
-      '<div class="plate-calc-section">' +
-      '<h4>Tabla Real de Placas — Multifuerza Gold\'s Gym (12.5 lb / 5.67 kg c/u)</h4>' +
-      '<div class="plate-table-wrapper">' +
-      '<table class="plate-table">' +
-      '<thead><tr><th>Placa</th><th>Nominal</th><th>Polea 1:1</th><th>Press 1.5:1</th></tr></thead>' +
-      '<tbody>';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-day';
+      btn.setAttribute('data-date', dateIso);
 
-    db.GOLD_GYM_PLATES.forEach(function (row) {
-      html +=
-        '<tr>' +
-        '<td><strong>#' +
-        row.plate +
-        '</strong></td>' +
-        '<td>' +
-        row.nominalLb +
-        ' lb</td>' +
-        '<td>' +
-        row.effectiveKg.high_pulley.toFixed(1) +
-        ' kg</td>' +
-        '<td><strong>' +
-        row.effectiveKg.chest_press.toFixed(1) +
-        ' kg</strong></td>' +
-        '</tr>';
-    });
+      if (dateIso === todayIso) {
+        btn.classList.add('today');
+      }
+      if (daySessions.length > 0) {
+        const isMicroOnly = daySessions.every(function (s) {
+          return s.mode === 'micro5m';
+        });
+        btn.classList.add(isMicroOnly ? 'partial' : 'done');
+      } else if (hasHabits) {
+        btn.classList.add('partial');
+      }
+      if (dateIso === selectedCalendarDate) {
+        btn.classList.add('selected');
+      }
 
-    html +=
-      '</tbody></table></div></div>' +
-      '<div class="plate-calc-section">' +
-      '<h4>Progresión Calistenia Sin Bandas — Training Station 900</h4>' +
-      '<div class="calisthenics-phases-list">';
-
-    db.CALISTHENICS_PHASES.forEach(function (p) {
-      const isCurrent = p.phase === (appState.calisthenicsPhase || 1);
-      html +=
-        '<div class="phase-card' +
-        (isCurrent ? ' active-phase' : '') +
-        '">' +
-        '<div class="phase-title">' +
-        p.name +
-        (isCurrent ? ' • [TU FASE ACTUAL]' : '') +
-        '</div>' +
-        '<div class="phase-detail"><strong>Tracción:</strong> ' +
-        p.pullTarget +
-        '</div>' +
-        '<div class="phase-detail"><strong>Empuje:</strong> ' +
-        p.pushTarget +
-        '</div>' +
-        '</div>';
-    });
-
-    html += '</div></div>';
-    container.innerHTML = html;
-  }
-
-  function renderCatalogModal(categoryFilter) {
-    const db = global.TitanDB;
-    const container = document.getElementById('catalog-list-content');
-    if (!db || !container) return;
-
-    const filter = categoryFilter || 'all';
-    const buttons = document.querySelectorAll('.catalog-filter-btn');
-    buttons.forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-category') === filter);
-    });
-
-    const items = db.getExercisesByCategory(filter);
-    container.innerHTML = '';
-
-    items.forEach(function (ex) {
-      const prog = getExerciseProgress(ex.id);
-      const card = document.createElement('div');
-      card.className = 'catalog-exercise-card';
-      card.innerHTML =
-        '<div class="catalog-card-header">' +
-        '<span class="catalog-id-pill">' +
-        ex.id +
+      btn.innerHTML =
+        '<span>' +
+        dayNum +
         '</span>' +
+        (daySessions.length > 0 || hasHabits ? '<span class="cal-dot"></span>' : '');
+
+      gridEl.appendChild(btn);
+    }
+
+    renderCalendarDetail(selectedCalendarDate, sessionsByDate);
+  }
+
+  function renderCalendarDetail(dateIso, sessionsByDateMap) {
+    const detailCard = byId('cal-detail-card');
+    const dateEl = byId('cal-detail-date');
+    const metaEl = byId('cal-detail-meta');
+    const tagsEl = byId('cal-detail-tags');
+    if (!detailCard || !dateEl || !metaEl || !tagsEl) return;
+
+    dateEl.textContent = formatFriendlyDate(dateIso);
+    tagsEl.innerHTML = '';
+
+    const sessions =
+      sessionsByDateMap && sessionsByDateMap[dateIso]
+        ? sessionsByDateMap[dateIso]
+        : historyList.filter(function (h) {
+            return h.date === dateIso;
+          });
+
+    const habits = allHabitsMap[dateIso] || null;
+    const habitLabels = [];
+    if (habits) {
+      if (habits.agua) habitLabels.push('💧 Agua cumplida');
+      if (habits.fibra) habitLabels.push('🥗 Fibra del día');
+      if (habits.cara_lavar) habitLabels.push('✨ Rostro limpio');
+      if (habits.cara_productos) habitLabels.push('🧴 Cuidado facial');
+    }
+
+    if (sessions.length === 0 && habitLabels.length === 0) {
+      metaEl.textContent = 'Día de descanso y recuperación tranquila.';
+      return;
+    }
+
+    if (sessions.length > 0) {
+      const latest = sessions[0];
+      metaEl.textContent =
+        latest.title +
+        ' · ' +
+        latest.durationMinutes +
+        ' min · +' +
+        latest.pointsEarned +
+        ' puntos';
+
+      (latest.muscles || []).forEach(function (m) {
+        const span = document.createElement('span');
+        span.className = 'tag badge-green';
+        span.textContent = m;
+        tagsEl.appendChild(span);
+      });
+    } else {
+      metaEl.textContent = 'Hábitos personales registrados en este día.';
+    }
+
+    habitLabels.forEach(function (hl) {
+      const span = document.createElement('span');
+      span.className = 'tag badge-blue';
+      span.textContent = hl;
+      tagsEl.appendChild(span);
+    });
+  }
+
+  // ==========================================================
+  // PESTAÑA ALIMENTACIÓN Y HÁBITOS
+  // ==========================================================
+  function renderAlimentacionView() {
+    const todayIso = toLocalDateIso(new Date());
+    const todayHabits = allHabitsMap[todayIso] || {
+      date: todayIso,
+      agua: false,
+      fibra: false,
+      cara_lavar: false,
+      cara_productos: false
+    };
+
+    const habitsListEl = byId('daily-habits-list');
+    if (habitsListEl) {
+      habitsListEl.querySelectorAll('.habit-card').forEach(function (card) {
+        const key = card.getAttribute('data-habit');
+        const done = Boolean(todayHabits[key]);
+        card.classList.toggle('done', done);
+        card.setAttribute('aria-pressed', done ? 'true' : 'false');
+        const stateSpan = card.querySelector('.habit-state');
+        if (stateSpan) {
+          stateSpan.textContent = done ? '✓ Listo' : 'Marcar';
+        }
+      });
+    }
+
+    const planCard = byId('alaya-plan-card');
+    if (planCard && alayaPlan) {
+      const desEl = byId('alaya-desayuno');
+      const almEl = byId('alaya-almuerzo');
+      const cenEl = byId('alaya-cena');
+      const noteEl = byId('alaya-note');
+
+      if (desEl) desEl.textContent = alayaPlan.desayuno || '';
+      if (almEl) almEl.textContent = alayaPlan.almuerzo || '';
+      if (cenEl) cenEl.textContent = alayaPlan.cena || '';
+      if (noteEl) noteEl.textContent = alayaPlan.note || '';
+    }
+
+    renderAlayaEquivalencias();
+  }
+
+  function renderAlayaEquivalencias() {
+    const filtersEl = byId('alaya-group-filters');
+    const listEl = byId('alaya-equivalencias-list');
+    if (!filtersEl || !listEl || !global.TitanData) return;
+
+    filtersEl.innerHTML = '';
+    global.TitanData.ALAYA_GROUPS.forEach(function (grp) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (grp.id === selectedAlayaGroup ? ' active' : '');
+      btn.setAttribute('data-alaya-group', grp.id);
+      btn.textContent = grp.label;
+      filtersEl.appendChild(btn);
+    });
+
+    listEl.innerHTML = '';
+    const items = global.TitanData.ALAYA_EQUIVALENCIAS.filter(function (item) {
+      return selectedAlayaGroup === 'todos' || item.group === selectedAlayaGroup;
+    });
+
+    items.forEach(function (item) {
+      const row = document.createElement('div');
+      row.innerHTML =
+        '<strong>' +
+        item.food +
+        '</strong>' +
+        '<span class="card-text-muted">Medida en casa: ' +
+        item.measure +
+        '</span>';
+      listEl.appendChild(row);
+    });
+  }
+
+  async function toggleHabit(habitKey) {
+    if (!habitKey || !global.TitanStore) return;
+    const todayIso = toLocalDateIso(new Date());
+    const current = await global.TitanStore.getHabitsForDate(todayIso);
+    const prevValue = Boolean(current[habitKey]);
+    const nextValue = !prevValue;
+    const rewarded = Object.assign({}, current.rewardedHabits || {});
+
+    let pointsDelta = 0;
+    if (nextValue && !rewarded[habitKey]) {
+      pointsDelta = 5;
+      rewarded[habitKey] = true;
+    } else if (!nextValue && rewarded[habitKey]) {
+      pointsDelta = -5;
+      rewarded[habitKey] = false;
+    }
+
+    const saved = await global.TitanStore.saveHabitsForDate(todayIso, {
+      [habitKey]: nextValue,
+      rewardedHabits: rewarded
+    });
+    allHabitsMap[todayIso] = saved;
+
+    if (pointsDelta !== 0) {
+      wallet = await global.TitanStore.saveWallet({
+        points: (wallet ? wallet.points : 0) + pointsDelta
+      });
+    }
+
+    if (global.TitanVoice && nextValue) {
+      global.TitanVoice.playPhaseChime('start');
+    }
+
+    renderAlimentacionView();
+
+    const meta =
+      global.TitanData && global.TitanData.HABITS_META[habitKey]
+        ? global.TitanData.HABITS_META[habitKey]
+        : { label: 'Hábito actualizado' };
+
+    showUndoToast(
+      nextValue ? '✓ ' + meta.label + ' (+5 pts)' : 'Desmarcado: ' + meta.label,
+      async function () {
+        const revertedRewarded = Object.assign({}, saved.rewardedHabits || {});
+        if (pointsDelta > 0) {
+          revertedRewarded[habitKey] = false;
+        } else if (pointsDelta < 0) {
+          revertedRewarded[habitKey] = true;
+        }
+        const reverted = await global.TitanStore.saveHabitsForDate(todayIso, {
+          [habitKey]: prevValue,
+          rewardedHabits: revertedRewarded
+        });
+        allHabitsMap[todayIso] = reverted;
+        if (pointsDelta !== 0) {
+          wallet = await global.TitanStore.saveWallet({
+            points: (wallet ? wallet.points : 0) - pointsDelta
+          });
+        }
+        renderAlimentacionView();
+      }
+    );
+  }
+
+  // ==========================================================
+  // PESTAÑA CUPONES Y RECOMPENSAS
+  // ==========================================================
+  function countSessionsThisWeek() {
+    const today = new Date();
+    const todayDow = today.getDay();
+    const diffToMonday = todayDow === 0 ? -6 : 1 - todayDow;
+    const mondayIso = toLocalDateIso(
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMonday)
+    );
+    return historyList.filter(function (item) {
+      return item && item.date && item.date >= mondayIso;
+    }).length;
+  }
+
+  async function renderCuponesView() {
+    if (!global.TitanData || !global.TitanStore) return;
+
+    const balanceEl = byId('coupons-points-balance');
+    const weeklyEl = byId('coupons-weekly-progress');
+    const totalEl = byId('coupons-total-sessions');
+    const wildcardsGrid = byId('wildcards-grid');
+    const rewardsGrid = byId('rewards-grid');
+    const historyUl = byId('redeemed-history-list');
+
+    const pts = wallet ? wallet.points : 0;
+    const weekCount = countSessionsThisWeek();
+    const totalCount = progressState ? progressState.completedTotal || 0 : 0;
+
+    if (balanceEl) balanceEl.textContent = String(pts);
+    if (weeklyEl) {
+      weeklyEl.textContent =
+        weekCount === 1 ? '1 entrenamiento' : weekCount + ' entrenamientos';
+    }
+    if (totalEl) {
+      totalEl.textContent = totalCount === 1 ? '1 sesión' : totalCount + ' sesiones';
+    }
+
+    if (wildcardsGrid) {
+      wildcardsGrid.innerHTML = '';
+      global.TitanData.WILDCARDS_CATALOG.forEach(function (wc) {
+        const isActive = progressState && progressState.activeWildcard === wc.id;
+        const canAfford = pts >= wc.cost;
+        const card = document.createElement('article');
+        card.className = isActive ? 'active' : canAfford ? 'available' : 'locked';
+        card.innerHTML =
+          '<span class="badge badge-amber">' +
+          wc.cost +
+          ' puntos</span>' +
+          '<strong>' +
+          wc.title +
+          '</strong>' +
+          '<p class="card-text-muted">' +
+          wc.description +
+          '</p>' +
+          '<button type="button" data-redeem-wildcard="' +
+          wc.id +
+          '" ' +
+          (isActive || !canAfford ? 'disabled' : '') +
+          '>' +
+          (isActive
+            ? '✓ Listo para tu sesión de hoy'
+            : canAfford
+            ? 'Usar hoy (' + wc.cost + ' pts)'
+            : 'Te faltan ' + (wc.cost - pts) + ' pts') +
+          '</button>';
+        wildcardsGrid.appendChild(card);
+      });
+    }
+
+    if (rewardsGrid) {
+      rewardsGrid.innerHTML = '';
+      global.TitanData.REWARDS_CATALOG.forEach(function (rw) {
+        const canAfford = pts >= rw.cost;
+        const card = document.createElement('article');
+        card.className = canAfford ? 'available' : 'locked';
+        card.innerHTML =
+          '<span class="badge badge-green">' +
+          rw.cost +
+          ' puntos</span>' +
+          '<strong>' +
+          rw.title +
+          '</strong>' +
+          '<p class="card-text-muted">' +
+          rw.description +
+          '</p>' +
+          '<button type="button" data-redeem-reward="' +
+          rw.id +
+          '" ' +
+          (!canAfford ? 'disabled' : '') +
+          '>' +
+          (canAfford
+            ? 'Canjear premio (' + rw.cost + ' pts)'
+            : 'Te faltan ' + (rw.cost - pts) + ' pts') +
+          '</button>';
+        rewardsGrid.appendChild(card);
+      });
+    }
+
+    if (historyUl) {
+      const redeemed = await global.TitanStore.getRedeemedHistory();
+      historyUl.innerHTML = '';
+      if (!redeemed.length) {
+        const li = document.createElement('li');
+        li.textContent = 'Aquí aparecerán los premios y comodines que canjees.';
+        historyUl.appendChild(li);
+      } else {
+        redeemed.slice(0, 15).forEach(function (rec) {
+          const li = document.createElement('li');
+          li.textContent =
+            '🎁 ' +
+            rec.title +
+            ' · ' +
+            formatFriendlyDate(rec.date || toLocalDateIso(new Date()));
+          historyUl.appendChild(li);
+        });
+      }
+    }
+  }
+
+  async function redeemWildcard(wildcardId) {
+    if (!global.TitanData || !global.TitanStore) return;
+    const wc = global.TitanData.WILDCARDS_CATALOG.find(function (w) {
+      return w.id === wildcardId;
+    });
+    if (!wc || !wallet || wallet.points < wc.cost) return;
+
+    const prevWildcard = progressState.activeWildcard;
+    wallet = await global.TitanStore.saveWallet({ points: wallet.points - wc.cost });
+    progressState = await global.TitanStore.saveProgressState({ activeWildcard: wc.id });
+    const record = await global.TitanStore.addRedeemedCoupon({
+      type: 'wildcard',
+      itemId: wc.id,
+      title: wc.title,
+      cost: wc.cost,
+      date: toLocalDateIso(new Date())
+    });
+
+    if (global.TitanVoice) {
+      global.TitanVoice.playPhaseChime('start');
+    }
+
+    await renderCuponesView();
+    renderRutinaView();
+
+    showUndoToast('🌿 Activaste: ' + wc.title, async function () {
+      await global.TitanStore.removeRedeemedCoupon(record.id);
+      wallet = await global.TitanStore.saveWallet({ points: wallet.points + wc.cost });
+      progressState = await global.TitanStore.saveProgressState({
+        activeWildcard: prevWildcard
+      });
+      await renderCuponesView();
+      renderRutinaView();
+    });
+  }
+
+  async function redeemReward(rewardId) {
+    if (!global.TitanData || !global.TitanStore) return;
+    const rw = global.TitanData.REWARDS_CATALOG.find(function (r) {
+      return r.id === rewardId;
+    });
+    if (!rw || !wallet || wallet.points < rw.cost) return;
+
+    wallet = await global.TitanStore.saveWallet({ points: wallet.points - rw.cost });
+    const record = await global.TitanStore.addRedeemedCoupon({
+      type: 'reward',
+      itemId: rw.id,
+      title: rw.title,
+      cost: rw.cost,
+      date: toLocalDateIso(new Date())
+    });
+
+    if (global.TitanVoice) {
+      global.TitanVoice.playPhaseChime('victory');
+    }
+
+    await renderCuponesView();
+
+    showUndoToast('🎉 Canjeaste: ' + rw.title, async function () {
+      await global.TitanStore.removeRedeemedCoupon(record.id);
+      wallet = await global.TitanStore.saveWallet({ points: wallet.points + rw.cost });
+      await renderCuponesView();
+    });
+  }
+
+  // ==========================================================
+  // BANCO DE EJERCICIOS VIVO (INDEXEDDB + BLOBS)
+  // ==========================================================
+  function renderBankDialog() {
+    const filtersEl = byId('bank-category-filters');
+    const listEl = byId('bank-exercises-list');
+    if (!filtersEl || !listEl || !global.TitanData) return;
+
+    revokeBucketUrls('bankList');
+
+    filtersEl.innerHTML = '';
+    global.TitanData.CATEGORIES.forEach(function (cat) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (cat.id === selectedBankCategory ? ' active' : '');
+      btn.setAttribute('data-bank-cat', cat.id);
+      btn.textContent = cat.label;
+      filtersEl.appendChild(btn);
+    });
+
+    const query = String(bankSearchQuery || '').trim().toLowerCase();
+    const allItems = getMergedExercisesList().filter(function (ex) {
+      const matchesCat =
+        selectedBankCategory === 'todos' || ex.category === selectedBankCategory;
+      const matchesSearch =
+        !query ||
+        String(ex.name || '').toLowerCase().indexOf(query) !== -1 ||
+        String(ex.muscle || '').toLowerCase().indexOf(query) !== -1;
+      return matchesCat && matchesSearch;
+    });
+
+    listEl.innerHTML = '';
+    allItems.forEach(function (ex) {
+      const media = resolveMediaUrlForBucket(ex, 'bankList');
+      const card = document.createElement('article');
+
+      const mediaHtml =
+        media.type === 'video'
+          ? '<video src="' + media.url + '" muted loop playsinline preload="metadata"></video>'
+          : '<img src="' + media.url + '" alt="' + ex.name.replace(/"/g, '') + '" loading="lazy">';
+
+      card.innerHTML =
+        mediaHtml +
+        '<div class="tag-row">' +
+        '<span class="badge badge-green">' +
+        (ex.muscle || 'Cuerpo completo') +
+        '</span>' +
+        (ex.unilateral ? '<span class="badge badge-blue">Un lado y luego el otro</span>' : '') +
+        '</div>' +
         '<strong>' +
         ex.name +
         '</strong>' +
-        '</div>' +
-        '<div class="catalog-card-meta">' +
-        ex.muscle +
-        ' • ' +
-        ex.equipment +
-        '</div>' +
-        '<div class="catalog-card-prescription">' +
-        'Actual: ' +
-        formatLoadLabel(ex, prog.weight) +
-        ' × ' +
-        prog.reps +
-        ' reps • Tempo ' +
-        ex.tempo +
-        '</div>' +
-        '<div class="catalog-card-mistake">⚠️ ' +
-        ex.commonMistake +
-        '</div>';
-      container.appendChild(card);
+        '<p class="card-text-muted">' +
+        (ex.cues || '') +
+        '</p>' +
+        '<button type="button" class="btn btn-ghost btn-lg btn-block" data-edit-bank-id="' +
+        ex.id +
+        '">✏️ Personalizar nombre o foto/video</button>';
+
+      listEl.appendChild(card);
     });
   }
 
-  function syncDailyHabitsUI() {
-    const today = getTodayIso();
-    const habits = appState.habitsByDate[today] || {
-      water: false,
-      fiber: false,
-      nosoda: false
+  function openBankFormForExercise(exId) {
+    revokeBucketUrls('bankForm');
+    pendingBankMediaFile = null;
+
+    const idInput = byId('bank-edit-id');
+    const nameInput = byId('bank-input-name');
+    const muscleSelect = byId('bank-input-muscle');
+    const uniInput = byId('bank-input-unilateral');
+    const fileInput = byId('bank-input-media');
+    const previewBox = byId('bank-media-preview');
+    const formTitle = byId('bank-form-title');
+
+    if (fileInput) {
+      fileInput.value = '';
+    }
+    if (previewBox) {
+      previewBox.innerHTML = '';
+    }
+
+    if (exId) {
+      const ex = resolveExercise(exId);
+      if (formTitle) formTitle.textContent = 'Personalizar ejercicio';
+      if (idInput) idInput.value = ex ? ex.id : '';
+      if (nameInput) nameInput.value = ex ? ex.name : '';
+      if (muscleSelect && ex) {
+        muscleSelect.value = ex.muscle || 'Cuerpo completo';
+        if (!muscleSelect.value) {
+          muscleSelect.selectedIndex = 0;
+        }
+      }
+      if (uniInput) uniInput.checked = Boolean(ex && ex.unilateral);
+      if (ex && previewBox) {
+        const media = resolveMediaUrlForBucket(ex, 'bankForm');
+        previewBox.innerHTML =
+          media.type === 'video'
+            ? '<video src="' + media.url + '" autoplay loop muted playsinline></video>'
+            : '<img src="' + media.url + '" alt="">';
+      }
+    } else {
+      if (formTitle) formTitle.textContent = 'Nuevo ejercicio en casa';
+      if (idInput) idInput.value = '';
+      if (nameInput) nameInput.value = '';
+      if (muscleSelect) muscleSelect.selectedIndex = 0;
+      if (uniInput) uniInput.checked = false;
+    }
+
+    openSheet('dialog-bank-form');
+  }
+
+  async function saveBankFormItem() {
+    if (!global.TitanStore) return;
+    const idInput = byId('bank-edit-id');
+    const nameInput = byId('bank-input-name');
+    const muscleSelect = byId('bank-input-muscle');
+    const uniInput = byId('bank-input-unilateral');
+
+    const cleanName = nameInput ? nameInput.value.trim() : '';
+    if (!cleanName) {
+      if (nameInput) nameInput.focus();
+      return;
+    }
+
+    const editId = idInput && idInput.value ? idInput.value : 'custom_' + Date.now();
+    const existing = resolveExercise(editId) || {};
+    const muscleLabel = muscleSelect ? muscleSelect.value : 'Cuerpo completo';
+
+    let category = existing.category || 'pierna';
+    if (!existing.category) {
+      const mLow = muscleLabel.toLowerCase();
+      if (mLow.indexOf('espalda') !== -1) category = 'espalda';
+      else if (mLow.indexOf('pecho') !== -1) category = 'pecho';
+      else if (mLow.indexOf('hombro') !== -1 || mLow.indexOf('brazo') !== -1)
+        category = 'brazos_hombros';
+      else if (mLow.indexOf('abdomen') !== -1) category = 'abdomen';
+      else category = 'pierna';
+    }
+
+    const recordToSave = Object.assign({}, existing, {
+      id: editId,
+      name: cleanName,
+      muscle: muscleLabel,
+      category: category,
+      unilateral: Boolean(uniInput && uniInput.checked),
+      isCustom: !global.TitanData.getExerciseById(editId)
+    });
+
+    if (pendingBankMediaFile instanceof Blob) {
+      recordToSave.mediaBlob = pendingBankMediaFile;
+      recordToSave.mediaType =
+        String(pendingBankMediaFile.type || '').indexOf('video') === 0 ? 'video' : 'image';
+    }
+
+    const saved = await global.TitanStore.saveCustomExercise(recordToSave);
+    customExercisesMap[saved.id] = saved;
+    pendingBankMediaFile = null;
+
+    closeSheet('dialog-bank-form');
+    renderBankDialog();
+    renderRutinaView();
+    showUndoToast('✓ Guardado en tu Banco de Ejercicios', null);
+  }
+
+  // ==========================================================
+  // REPRODUCTOR MANOS LIBRES (FLUJO 100% AUTOMÁTICO ENTRE SERIES)
+  // ==========================================================
+  function buildExerciseTimelineSteps(ex, mode, activeWildcard) {
+    const presc = getEffectivePrescription(ex, mode, activeWildcard);
+    const steps = [];
+
+    for (let s = 0; s < presc.sets; s += 1) {
+      const workSec = calculateSetWorkSeconds(ex, s, presc);
+      const setLabel =
+        presc.sets > 1 ? 'Serie ' + (s + 1) + ' de ' + presc.sets : 'Movimiento guiado';
+
+      if (ex.unilateral) {
+        steps.push({
+          kind: 'work',
+          pill: setLabel + ' · Primer lado',
+          cue: 'Primer lado: ' + (ex.cues || ''),
+          voiceIntro:
+            (s === 0 ? ex.name + '. ' : 'Serie ' + (s + 1) + '. ') +
+            'Comienza con el primer lado. ' +
+            (ex.cues || ''),
+          durationSec: workSec,
+          isTreadmill: false
+        });
+
+        steps.push({
+          kind: 'side_switch',
+          pill: 'Cambio de lado',
+          cue: 'Cambia de lado con calma y acomoda tu postura.',
+          voiceIntro: 'Muy bien. Cambia de lado sin prisa.',
+          durationSec: UNILATERAL_SWITCH_SECONDS,
+          isTreadmill: false
+        });
+
+        steps.push({
+          kind: 'work',
+          pill: setLabel + ' · Segundo lado',
+          cue: 'Segundo lado: mantén el mismo ritmo controlado.',
+          voiceIntro: 'Ahora el segundo lado. Adelante.',
+          durationSec: workSec,
+          isTreadmill: false
+        });
+      } else if (ex.isTreadmill) {
+        const useSoft =
+          (settings && settings.focus === 'suave') ||
+          activeWildcard === 'wc_modo_suave';
+        const segments =
+          useSoft && Array.isArray(ex.treadmillSegmentsSoft)
+            ? ex.treadmillSegmentsSoft
+            : ex.treadmillSegments || [{ seconds: workSec, level: 3, cue: ex.cues }];
+
+        const cleanSegments = segments.map(function (seg) {
+          return {
+            seconds: Math.max(15, Math.round(Number(seg.seconds) || 60)),
+            level: Math.max(0, Math.min(14, Math.round(Number(seg.level) || 2))),
+            cue: seg.cue || ex.cues
+          };
+        });
+
+        const totalTreadmillSec = cleanSegments.reduce(function (sum, seg) {
+          return sum + seg.seconds;
+        }, 0);
+
+        steps.push({
+          kind: 'work',
+          pill: 'Caminadora P0-MANUAL',
+          cue: cleanSegments[0].cue,
+          voiceIntro:
+            ex.name +
+            '. Pon tu caminadora en P0 Manual, Nivel ' +
+            cleanSegments[0].level +
+            '. ' +
+            cleanSegments[0].cue,
+          durationSec: totalTreadmillSec,
+          isTreadmill: true,
+          treadmillSegments: cleanSegments
+        });
+      } else {
+        const repsVoice = ex.isTimed
+          ? ''
+          : 'Objetivo cómodo: ' + presc.reps + ' repeticiones. ';
+        steps.push({
+          kind: 'work',
+          pill: setLabel,
+          cue: (ex.isTimed ? '' : presc.reps + ' repeticiones · ') + (ex.cues || ''),
+          voiceIntro:
+            (s === 0 ? ex.name + '. ' + repsVoice + (ex.cues || '') : 'Serie ' + (s + 1) + '. Adelante, a tu ritmo.'),
+          durationSec: workSec,
+          isTreadmill: false
+        });
+      }
+
+      if (s < presc.sets - 1) {
+        steps.push({
+          kind: 'rest',
+          pill: 'Descanso automático',
+          cue: 'Suelta los hombros y toma aire profundo. La siguiente serie inicia sola.',
+          voiceIntro:
+            'Descansa ' +
+            presc.restSeconds +
+            ' segundos. Respira tranquilo, yo te aviso para la siguiente serie.',
+          durationSec: presc.restSeconds,
+          isTreadmill: false
+        });
+      }
+    }
+
+    return {
+      prescription: presc,
+      steps: steps
     };
-
-    const chkWater = document.getElementById('chk-water');
-    const chkFiber = document.getElementById('chk-fiber');
-    const chkNosoda = document.getElementById('chk-nosoda');
-
-    if (chkWater) chkWater.checked = Boolean(habits.water);
-    if (chkFiber) chkFiber.checked = Boolean(habits.fiber);
-    if (chkNosoda) chkNosoda.checked = Boolean(habits.nosoda);
   }
 
-  function updateDailyHabit() {
-    const today = getTodayIso();
-    const chkWater = document.getElementById('chk-water');
-    const chkFiber = document.getElementById('chk-fiber');
-    const chkNosoda = document.getElementById('chk-nosoda');
+  function startWorkoutSession(mode) {
+    if (!global.TitanData || !progressState || !settings) return;
 
-    appState.habitsByDate[today] = {
-      water: chkWater ? chkWater.checked : false,
-      fiber: chkFiber ? chkFiber.checked : false,
-      nosoda: chkNosoda ? chkNosoda.checked : false
-    };
-    saveState();
-  }
-
-  function exportBackupJson() {
-    try {
-      const payload = JSON.stringify(appState, null, 2);
-      const blob = new Blob([payload], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'titan-home-gym-backup-' + getTodayIso() + '.json';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(function () {
-        URL.revokeObjectURL(url);
-      }, 1500);
-    } catch (_) {}
-  }
-
-  function importBackupJson(file) {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function (evt) {
-      try {
-        const parsed = JSON.parse(String(evt.target.result || '{}'));
-        if (parsed && typeof parsed === 'object' && parsed.nextWorkout) {
-          appState = Object.assign(createDefaultState(), parsed);
-          saveState();
-          syncDailyHabitsUI();
-          renderIdleScreen();
-        }
-      } catch (_) {}
-    };
-    reader.readAsText(file);
-  }
-
-  function openModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (modal) {
-      modal.classList.add('open');
-    }
-  }
-
-  function closeModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (modal) {
-      modal.classList.remove('open');
-    }
-  }
-
-  function bindEvents() {
-    const soundBtn = document.getElementById('btn-sound-toggle');
-    if (soundBtn) {
-      soundBtn.addEventListener('click', function () {
-        if (!global.TitanAudio) return;
-        const next = !global.TitanAudio.isEnabled();
-        global.TitanAudio.setEnabled(next);
-        if (next) {
-          global.TitanAudio.playSetStart();
-        }
-        updateTopBar();
-      });
+    if (global.TitanVoice) {
+      global.TitanVoice.unlockAll();
+      global.TitanVoice.requestWakeLock();
     }
 
-    const emergencyExpressBtn = document.getElementById('btn-emergency-express');
-    if (emergencyExpressBtn) {
-      emergencyExpressBtn.addEventListener('click', function () {
-        switchSessionToExpress();
-      });
-    }
+    const plan = global.TitanData.buildWorkoutPlan({
+      lastSessionIndex: progressState.lastSessionIndex,
+      completedTotal: progressState.completedTotal,
+      focus: settings.focus,
+      mode: mode || 'completa',
+      activeWildcard: progressState.activeWildcard
+    });
 
-    const selectorEl = document.getElementById('workout-selector');
-    if (selectorEl) {
-      selectorEl.addEventListener('click', function (evt) {
-        const tab = evt.target.closest('.workout-tab');
-        if (!tab) return;
-        const key = tab.getAttribute('data-workout');
-        if (key) {
-          appState.selectedWorkout = key;
-          renderIdleScreen();
-          updateTopBar();
-        }
-      });
-    }
-
-    const startWorkoutBtn = document.getElementById('btn-start-workout');
-    if (startWorkoutBtn) {
-      startWorkoutBtn.addEventListener('click', function () {
-        startWorkoutSession(false);
-      });
-    }
-
-    const startExpressBtn = document.getElementById('btn-start-express');
-    if (startExpressBtn) {
-      startExpressBtn.addEventListener('click', function () {
-        startWorkoutSession(true);
-      });
-    }
-
-    const openPlateBtn = document.getElementById('btn-open-plate-calc');
-    if (openPlateBtn) {
-      openPlateBtn.addEventListener('click', function () {
-        renderPlateCalcModal();
-        openModal('modal-plate-calc');
-      });
-    }
-
-    const openCatalogBtn = document.getElementById('btn-open-catalog');
-    if (openCatalogBtn) {
-      openCatalogBtn.addEventListener('click', function () {
-        renderCatalogModal('all');
-        openModal('modal-catalog');
-      });
-    }
-
-    const openDataBtn = document.getElementById('btn-open-data');
-    if (openDataBtn) {
-      openDataBtn.addEventListener('click', function () {
-        syncDailyHabitsUI();
-        openModal('modal-data');
-      });
-    }
-
-    const warmupToggleBtn = document.getElementById('btn-warmup-timer-toggle');
-    if (warmupToggleBtn) {
-      warmupToggleBtn.addEventListener('click', toggleWarmupTimer);
-    }
-
-    const warmupPrevBtn = document.getElementById('btn-warmup-prev');
-    if (warmupPrevBtn) {
-      warmupPrevBtn.addEventListener('click', function () {
-        if (activeSession && activeSession.warmupIndex > 0) {
-          prepareWarmupStep(activeSession.warmupIndex - 1);
-        }
-      });
-    }
-
-    const warmupNextBtn = document.getElementById('btn-warmup-next');
-    if (warmupNextBtn) {
-      warmupNextBtn.addEventListener('click', function () {
-        if (
-          activeSession &&
-          activeSession.warmupIndex < activeSession.warmupIds.length - 1
-        ) {
-          prepareWarmupStep(activeSession.warmupIndex + 1);
-        } else {
-          completeWarmupPhase();
-        }
-      });
-    }
-
-    const warmupCompleteBtn = document.getElementById('btn-warmup-complete');
-    if (warmupCompleteBtn) {
-      warmupCompleteBtn.addEventListener('click', completeWarmupPhase);
-    }
-
-    const weightMinusBtn = document.getElementById('btn-weight-minus');
-    if (weightMinusBtn) {
-      weightMinusBtn.addEventListener('click', function () {
-        adjustActiveWeight(-1);
-      });
-    }
-
-    const weightPlusBtn = document.getElementById('btn-weight-plus');
-    if (weightPlusBtn) {
-      weightPlusBtn.addEventListener('click', function () {
-        adjustActiveWeight(1);
-      });
-    }
-
-    const repsMinusBtn = document.getElementById('btn-reps-minus');
-    if (repsMinusBtn) {
-      repsMinusBtn.addEventListener('click', function () {
-        adjustActiveReps(-1);
-      });
-    }
-
-    const repsPlusBtn = document.getElementById('btn-reps-plus');
-    if (repsPlusBtn) {
-      repsPlusBtn.addEventListener('click', function () {
-        adjustActiveReps(1);
-      });
-    }
-
-    const rpeSelectorEl = document.getElementById('rpe-selector');
-    if (rpeSelectorEl) {
-      rpeSelectorEl.addEventListener('click', function (evt) {
-        const btn = evt.target.closest('.rpe-btn');
-        if (!btn || !activeSession) return;
-        const rpe = btn.getAttribute('data-rpe');
-        if (rpe) {
-          activeSession.currentRpe = rpe;
-          const allBtns = rpeSelectorEl.querySelectorAll('.rpe-btn');
-          allBtns.forEach(function (b) {
-            b.classList.toggle('active', b.getAttribute('data-rpe') === rpe);
+    const queueItems = [];
+    plan.blocks.forEach(function (blk) {
+      blk.exerciseIds.forEach(function (exId) {
+        const ex = resolveExercise(exId);
+        if (ex) {
+          queueItems.push({
+            blockLabel: blk.label,
+            exerciseId: ex.id
           });
         }
       });
+    });
+
+    if (!queueItems.length) return;
+
+    activeWorkout = {
+      sessionIndex: plan.sessionIndex,
+      mode: plan.mode,
+      title: plan.title,
+      muscles: plan.muscles.slice(),
+      queue: queueItems,
+      currentExerciseIdx: 0,
+      currentSteps: [],
+      currentStepIdx: 0,
+      stepTotalSec: 30,
+      stepRemainingSec: 30,
+      isPaused: false,
+      selectedFeedback: 'bien',
+      startedAtMs: Date.now(),
+      completedExercisesCount: 0,
+      announcedSegmentAlertKey: ''
+    };
+
+    document.body.setAttribute('data-session-active', 'true');
+    const playerEl = byId('workout-player');
+    if (playerEl) {
+      playerEl.hidden = false;
     }
 
-    const swapBtn = document.getElementById('btn-swap-exercise');
+    loadPlayerExercise(0);
+  }
+
+  function showPlayerStage(stageName) {
+    const activeStage = byId('player-active-stage');
+    const transitionStage = byId('player-transition-stage');
+    const victoryStage = byId('player-victory-stage');
+
+    if (activeStage) activeStage.hidden = stageName !== 'active';
+    if (transitionStage) transitionStage.hidden = stageName !== 'transition';
+    if (victoryStage) victoryStage.hidden = stageName !== 'victory';
+  }
+
+  function updateSessionOverallProgress() {
+    if (!activeWorkout) return;
+    const fill = byId('player-session-progress');
+    if (!fill) return;
+    const totalEx = Math.max(1, activeWorkout.queue.length);
+    const stepFrac =
+      activeWorkout.currentSteps.length > 0
+        ? activeWorkout.currentStepIdx / activeWorkout.currentSteps.length
+        : 0;
+    const pct = Math.min(
+      100,
+      Math.round(((activeWorkout.currentExerciseIdx + stepFrac) / totalEx) * 100)
+    );
+    fill.style.width = pct + '%';
+  }
+
+  function loadPlayerExercise(queueIndex) {
+    if (!activeWorkout) return;
+    const item = activeWorkout.queue[queueIndex];
+    if (!item) {
+      completeWorkoutToVictory();
+      return;
+    }
+
+    revokeBucketUrls('player');
+    const ex = resolveExercise(item.exerciseId);
+    if (!ex) {
+      completeWorkoutToVictory();
+      return;
+    }
+
+    const built = buildExerciseTimelineSteps(
+      ex,
+      activeWorkout.mode,
+      progressState ? progressState.activeWildcard : null
+    );
+
+    activeWorkout.currentExerciseIdx = queueIndex;
+    activeWorkout.currentExercise = ex;
+    activeWorkout.currentSteps = built.steps;
+    activeWorkout.currentStepIdx = 0;
+    activeWorkout.isPaused = false;
+    activeWorkout.selectedFeedback = 'bien';
+
+    const blockLabelEl = byId('player-block-label');
+    if (blockLabelEl) {
+      blockLabelEl.textContent = item.blockLabel;
+    }
+
+    const nameEl = byId('player-exercise-name');
+    if (nameEl) {
+      nameEl.textContent = ex.name;
+    }
+
+    const mediaBox = byId('player-media-box');
+    if (mediaBox) {
+      mediaBox.setAttribute('data-media-type', ex.mediaType || 'image');
+    }
+    const media = resolveMediaUrlForBucket(ex, 'player');
+    applyMediaToElements(byId('player-image'), byId('player-video'), media, ex.name);
+
+    showPlayerStage('active');
+    syncPauseButtonUI();
+    startPlayerStep(0);
+  }
+
+  function startPlayerStep(stepIdx) {
+    if (!activeWorkout) return;
+    const step = activeWorkout.currentSteps[stepIdx];
+    if (!step) {
+      onCurrentExerciseFinished();
+      return;
+    }
+
+    activeWorkout.currentStepIdx = stepIdx;
+    activeWorkout.stepTotalSec = Math.max(1, step.durationSec);
+    activeWorkout.stepRemainingSec = activeWorkout.stepTotalSec;
+    activeWorkout.announcedSegmentAlertKey = '';
+
+    const pillEl = byId('player-phase-pill');
+    if (pillEl) {
+      pillEl.textContent = step.pill;
+      pillEl.classList.toggle('work', step.kind === 'work');
+      pillEl.classList.toggle('rest', step.kind !== 'work');
+    }
+
+    const cueEl = byId('player-subtitle-cue');
+    if (cueEl) {
+      cueEl.textContent = step.cue;
+    }
+
+    const treadmillBadge = byId('player-treadmill-badge');
+    if (treadmillBadge) {
+      if (step.isTreadmill && Array.isArray(step.treadmillSegments) && step.treadmillSegments.length) {
+        treadmillBadge.hidden = false;
+        treadmillBadge.textContent = 'Nivel ' + step.treadmillSegments[0].level;
+      } else {
+        treadmillBadge.hidden = true;
+      }
+    }
+
+    if (global.TitanVoice) {
+      if (step.kind === 'work') {
+        global.TitanVoice.playPhaseChime('start');
+      } else if (step.kind === 'side_switch') {
+        global.TitanVoice.playPhaseChime('side_switch');
+      } else {
+        global.TitanVoice.playPhaseChime('rest');
+      }
+      if (step.voiceIntro) {
+        global.TitanVoice.speak(step.voiceIntro, { interrupt: true });
+      }
+    }
+
+    updateStepTimerUI();
+    updateSessionOverallProgress();
+    ensurePlayerIntervalRunning();
+  }
+
+  function updateTreadmillSegmentState(step) {
+    if (!step || !step.isTreadmill || !Array.isArray(step.treadmillSegments)) return;
+    const elapsed = activeWorkout.stepTotalSec - activeWorkout.stepRemainingSec;
+    let cursor = 0;
+    let activeSegIndex = 0;
+    let secLeftInSeg = 0;
+
+    for (let i = 0; i < step.treadmillSegments.length; i += 1) {
+      const segDur = step.treadmillSegments[i].seconds;
+      if (elapsed < cursor + segDur) {
+        activeSegIndex = i;
+        secLeftInSeg = cursor + segDur - elapsed;
+        break;
+      }
+      cursor += segDur;
+    }
+
+    const curSeg = step.treadmillSegments[activeSegIndex];
+    const nextSeg = step.treadmillSegments[activeSegIndex + 1] || null;
+    const badge = byId('player-treadmill-badge');
+    const cueEl = byId('player-subtitle-cue');
+
+    if (badge && curSeg) {
+      badge.hidden = false;
+      badge.textContent = 'Nivel ' + curSeg.level;
+    }
+
+    if (nextSeg && secLeftInSeg === 5) {
+      const alertKey = 'seg_' + activeSegIndex + '_5s';
+      if (activeWorkout.announcedSegmentAlertKey !== alertKey) {
+        activeWorkout.announcedSegmentAlertKey = alertKey;
+        const msg =
+          'En 5 segundos pasa al Nivel ' + nextSeg.level + ' en tu caminadora.';
+        if (cueEl) cueEl.textContent = msg;
+        if (global.TitanVoice) {
+          global.TitanVoice.playPhaseChime('level_alert');
+          global.TitanVoice.speak(msg, { interrupt: true });
+        }
+      }
+    } else if (secLeftInSeg === curSeg.seconds && activeSegIndex > 0) {
+      const changeKey = 'seg_' + activeSegIndex + '_now';
+      if (activeWorkout.announcedSegmentAlertKey !== changeKey) {
+        activeWorkout.announcedSegmentAlertKey = changeKey;
+        if (cueEl) cueEl.textContent = curSeg.cue;
+        if (global.TitanVoice) {
+          global.TitanVoice.playPhaseChime('start');
+          global.TitanVoice.speak('Ahora Nivel ' + curSeg.level + '. ' + curSeg.cue, {
+            interrupt: true
+          });
+        }
+      }
+    }
+  }
+
+  function updateStepTimerUI() {
+    if (!activeWorkout) return;
+    const digitsEl = byId('player-timer-digits');
+    const progEl = byId('player-timer-progress');
+
+    if (digitsEl) {
+      digitsEl.textContent = formatTimerClock(activeWorkout.stepRemainingSec);
+    }
+    if (progEl) {
+      const ratio =
+        1 - activeWorkout.stepRemainingSec / Math.max(1, activeWorkout.stepTotalSec);
+      const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+      progEl.style.width = pct + '%';
+    }
+  }
+
+  function ensurePlayerIntervalRunning() {
+    if (playerTickInterval) {
+      clearInterval(playerTickInterval);
+    }
+    playerTickInterval = setInterval(function () {
+      if (!activeWorkout || activeWorkout.isPaused) return;
+
+      activeWorkout.stepRemainingSec = Math.max(0, activeWorkout.stepRemainingSec - 1);
+      const currentStep = activeWorkout.currentSteps[activeWorkout.currentStepIdx];
+
+      if (currentStep && currentStep.isTreadmill) {
+        updateTreadmillSegmentState(currentStep);
+      }
+
+      updateStepTimerUI();
+
+      if (activeWorkout.stepRemainingSec <= 3 && activeWorkout.stepRemainingSec >= 0) {
+        if (global.TitanVoice) {
+          global.TitanVoice.playCountdownBeep(activeWorkout.stepRemainingSec);
+        }
+      }
+
+      if (activeWorkout.stepRemainingSec <= 0) {
+        const nextIdx = activeWorkout.currentStepIdx + 1;
+        if (nextIdx < activeWorkout.currentSteps.length) {
+          startPlayerStep(nextIdx);
+        } else {
+          onCurrentExerciseFinished();
+        }
+      }
+    }, 1000);
+  }
+
+  function stopPlayerInterval() {
+    if (playerTickInterval) {
+      clearInterval(playerTickInterval);
+      playerTickInterval = null;
+    }
+  }
+
+  function syncPauseButtonUI() {
+    const pauseBtn = byId('btn-player-pause');
+    if (!pauseBtn || !activeWorkout) return;
+    pauseBtn.textContent = activeWorkout.isPaused ? '▶ Seguir' : '⏸ Pausar';
+  }
+
+  function togglePlayerPause() {
+    if (!activeWorkout) return;
+    activeWorkout.isPaused = !activeWorkout.isPaused;
+    syncPauseButtonUI();
+
+    const vid = byId('player-video');
+    if (activeWorkout.isPaused) {
+      if (global.TitanVoice) global.TitanVoice.pauseAll();
+      if (vid && !vid.hidden) {
+        try {
+          vid.pause();
+        } catch (_) {}
+      }
+    } else {
+      if (global.TitanVoice) global.TitanVoice.resumeAll();
+      if (vid && !vid.hidden) {
+        const p = vid.play();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    }
+  }
+
+  function skipCurrentPlayerStep() {
+    if (!activeWorkout) return;
+    activeWorkout.isPaused = false;
+    syncPauseButtonUI();
+
+    const nextIdx = activeWorkout.currentStepIdx + 1;
+    if (nextIdx < activeWorkout.currentSteps.length) {
+      startPlayerStep(nextIdx);
+    } else {
+      onCurrentExerciseFinished();
+    }
+  }
+
+  function formatNextExercisePrescriptionText(ex) {
+    if (!ex) return '';
+    const presc = getEffectivePrescription(
+      ex,
+      activeWorkout ? activeWorkout.mode : 'completa',
+      progressState ? progressState.activeWildcard : null
+    );
+    if (ex.isTreadmill) {
+      return 'Caminadora P0-MANUAL · Niveles enteros guiados por voz';
+    }
+    if (ex.isTimed) {
+      return presc.sets + (presc.sets === 1 ? ' bloque de ' : ' series de ') + presc.seconds + ' segundos';
+    }
+    return (
+      presc.sets +
+      (presc.sets === 1 ? ' serie de ' : ' series de ') +
+      presc.reps +
+      ' repeticiones' +
+      (ex.unilateral ? ' por cada lado' : '')
+    );
+  }
+
+  function onCurrentExerciseFinished() {
+    if (!activeWorkout) return;
+    stopPlayerInterval();
+    activeWorkout.completedExercisesCount += 1;
+
+    const nextQueueIdx = activeWorkout.currentExerciseIdx + 1;
+    if (nextQueueIdx >= activeWorkout.queue.length) {
+      applyExerciseFeedbackAndAdvance(true);
+      return;
+    }
+
+    revokeBucketUrls('transition');
+    activeWorkout.selectedFeedback = 'bien';
+
+    const doneTitleEl = byId('transition-completed-title');
+    if (doneTitleEl && activeWorkout.currentExercise) {
+      doneTitleEl.textContent = '¡Terminaste: ' + activeWorkout.currentExercise.name + '!';
+    }
+
+    const fbGroup = byId('feedback-group');
+    if (fbGroup) {
+      fbGroup.querySelectorAll('.feedback-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-feedback') === 'bien');
+      });
+    }
+
+    renderTransitionNextPreview();
+    showPlayerStage('transition');
+    updateSessionOverallProgress();
+
+    const nextEx = resolveExercise(activeWorkout.queue[nextQueueIdx].exerciseId);
+    if (global.TitanVoice) {
+      global.TitanVoice.playPhaseChime('rest');
+      global.TitanVoice.speak(
+        '¡Muy bien hecho! Tómate el aire que necesites. Sigue ' +
+          (nextEx ? nextEx.name : 'el próximo movimiento') +
+          '. Toca el botón verde cuando estés listo.',
+        { interrupt: true }
+      );
+    }
+  }
+
+  function renderTransitionNextPreview() {
+    if (!activeWorkout) return;
+    const nextItem = activeWorkout.queue[activeWorkout.currentExerciseIdx + 1];
+    if (!nextItem) return;
+
+    revokeBucketUrls('transition');
+    const nextEx = resolveExercise(nextItem.exerciseId);
+    if (!nextEx) return;
+
+    const nextNameEl = byId('transition-next-name');
+    const nextPrescEl = byId('transition-next-prescription');
+    const swapBtn = byId('btn-swap-softer');
+
+    if (nextNameEl) nextNameEl.textContent = nextEx.name;
+    if (nextPrescEl) nextPrescEl.textContent = formatNextExercisePrescriptionText(nextEx);
+
+    const media = resolveMediaUrlForBucket(nextEx, 'transition');
+    applyMediaToElements(
+      byId('transition-next-img'),
+      byId('transition-next-video'),
+      media,
+      nextEx.name
+    );
+
     if (swapBtn) {
-      swapBtn.addEventListener('click', swapActiveExercise);
+      const hasDistinctSofter =
+        nextEx.softAlternativeId && nextEx.softAlternativeId !== nextEx.id;
+      swapBtn.disabled = !hasDistinctSofter;
+      swapBtn.textContent = hasDistinctSofter
+        ? '🌿 Cambiar por uno más suave'
+        : '🌿 Ya estás en la opción más suave';
     }
+  }
 
-    const useCouponBtn = document.getElementById('btn-use-coupon');
-    if (useCouponBtn) {
-      useCouponBtn.addEventListener('click', applyIntrinsicCoupon);
+  function swapNextExerciseToSofter() {
+    if (!activeWorkout) return;
+    const nextQueueIdx = activeWorkout.currentExerciseIdx + 1;
+    const nextItem = activeWorkout.queue[nextQueueIdx];
+    if (!nextItem) return;
+
+    const currentNext = resolveExercise(nextItem.exerciseId);
+    if (!currentNext || !currentNext.softAlternativeId) return;
+
+    const softerEx = resolveExercise(currentNext.softAlternativeId);
+    if (!softerEx) return;
+
+    nextItem.exerciseId = softerEx.id;
+    renderTransitionNextPreview();
+
+    if (global.TitanVoice) {
+      global.TitanVoice.playPhaseChime('start');
+      global.TitanVoice.speak('Listo, cambiamos a ' + softerEx.name + ', más suave y cómodo.', {
+        interrupt: true
+      });
     }
+  }
 
-    const confirmSetBtn = document.getElementById('btn-confirm-set');
-    if (confirmSetBtn) {
-      confirmSetBtn.addEventListener('click', confirmActiveSet);
-    }
+  async function applyExerciseFeedbackAndAdvance(finishAfter) {
+    if (!activeWorkout || !global.TitanStore || !progressState) return;
+    const doneEx = activeWorkout.currentExercise;
+    if (doneEx && !doneEx.isTreadmill) {
+      const map = Object.assign({}, progressState.exerciseProgress || {});
+      const prev = map[doneEx.id] || {
+        reps: doneEx.defaultReps || 10,
+        sets: doneEx.defaultSets || 3,
+        seconds: doneEx.defaultSeconds || 35,
+        streakSoft: 0
+      };
 
-    const restMinusBtn = document.getElementById('btn-rest-minus-15');
-    if (restMinusBtn) {
-      restMinusBtn.addEventListener('click', function () {
-        adjustRestTimer(-15);
+      const fb = activeWorkout.selectedFeedback || 'bien';
+      if (fb === 'suave') {
+        const nextStreak = (prev.streakSoft || 0) + 1;
+        if (nextStreak >= 2) {
+          if (doneEx.isTimed) {
+            prev.seconds = Math.min(75, (prev.seconds || 35) + 5);
+          } else {
+            prev.reps = Math.min(18, (prev.reps || 10) + 1);
+          }
+          prev.streakSoft = 0;
+        } else {
+          prev.streakSoft = nextStreak;
+        }
+      } else if (fb === 'duro') {
+        prev.streakSoft = 0;
+        if (doneEx.isTimed) {
+          prev.seconds = Math.max(20, (prev.seconds || 35) - 5);
+        } else {
+          prev.reps = Math.max(6, (prev.reps || 10) - 1);
+        }
+      } else {
+        prev.streakSoft = 0;
+      }
+
+      map[doneEx.id] = prev;
+      progressState = await global.TitanStore.saveProgressState({
+        exerciseProgress: map
       });
     }
 
-    const restPlusBtn = document.getElementById('btn-rest-plus-15');
-    if (restPlusBtn) {
-      restPlusBtn.addEventListener('click', function () {
-        adjustRestTimer(15);
+    if (finishAfter) {
+      await completeWorkoutToVictory();
+    } else {
+      loadPlayerExercise(activeWorkout.currentExerciseIdx + 1);
+    }
+  }
+
+  async function completeWorkoutToVictory() {
+    if (!activeWorkout || !global.TitanStore) return;
+    stopPlayerInterval();
+    revokeBucketUrls('player');
+    revokeBucketUrls('transition');
+
+    const elapsedMinutes = Math.max(
+      1,
+      Math.round((Date.now() - activeWorkout.startedAtMs) / 60000)
+    );
+    const pointsEarned =
+      activeWorkout.mode === 'micro5m' ? 15 : activeWorkout.mode === 'corta' ? 25 : 35;
+
+    const todayIso = toLocalDateIso(new Date());
+    const savedHistory = await global.TitanStore.addHistoryEntry({
+      date: todayIso,
+      sessionIndex: activeWorkout.sessionIndex,
+      title: activeWorkout.title,
+      mode: activeWorkout.mode,
+      durationMinutes: elapsedMinutes,
+      pointsEarned: pointsEarned,
+      muscles: activeWorkout.muscles.slice(),
+      exercisesDone: activeWorkout.completedExercisesCount
+    });
+    historyList.unshift(savedHistory);
+
+    const newTotal = (progressState ? progressState.completedTotal || 0 : 0) + 1;
+    progressState = await global.TitanStore.saveProgressState({
+      lastSessionIndex: activeWorkout.sessionIndex,
+      completedTotal: newTotal,
+      lastWorkoutDate: todayIso,
+      activeWildcard: null
+    });
+
+    wallet = await global.TitanStore.saveWallet({
+      points: (wallet ? wallet.points : 0) + pointsEarned
+    });
+
+    const fill = byId('player-session-progress');
+    if (fill) fill.style.width = '100%';
+
+    const vicTitle = byId('victory-title');
+    const vicSub = byId('victory-subtitle');
+    const vicDur = byId('victory-duration');
+    const vicPts = byId('victory-points-earned');
+    const vicTags = byId('victory-muscles-tags');
+
+    if (vicTitle) vicTitle.textContent = '¡Lo lograste hoy!';
+    if (vicSub) {
+      vicSub.textContent =
+        'Tu cuerpo te lo agradece. Sumaste salud, fuerza y bienestar a tu propio ritmo.';
+    }
+    if (vicDur) vicDur.textContent = elapsedMinutes + ' min';
+    if (vicPts) vicPts.textContent = '+' + pointsEarned;
+
+    if (vicTags) {
+      vicTags.innerHTML = '';
+      activeWorkout.muscles.forEach(function (m) {
+        const span = document.createElement('span');
+        span.className = 'tag badge-green';
+        span.textContent = m;
+        vicTags.appendChild(span);
       });
     }
 
-    const restSkipBtn = document.getElementById('btn-rest-skip');
-    if (restSkipBtn) {
-      restSkipBtn.addEventListener('click', finishRestPhase);
+    showPlayerStage('victory');
+
+    if (global.TitanVoice) {
+      global.TitanVoice.playPhaseChime('victory');
+      global.TitanVoice.speak(
+        '¡Felicitaciones! Terminaste tu entrenamiento de hoy y ganaste ' +
+          pointsEarned +
+          ' puntos. Disfruta esta sensación de calma y energía.',
+        { interrupt: true }
+      );
+    }
+  }
+
+  function closeWorkoutPlayer() {
+    stopPlayerInterval();
+    revokeBucketUrls('player');
+    revokeBucketUrls('transition');
+
+    const pVid = byId('player-video');
+    if (pVid) {
+      try {
+        pVid.pause();
+      } catch (_) {}
+      pVid.removeAttribute('src');
+    }
+    const tVid = byId('transition-next-video');
+    if (tVid) {
+      try {
+        tVid.pause();
+      } catch (_) {}
+      tVid.removeAttribute('src');
     }
 
-    const cooldownToggleBtn = document.getElementById('btn-cooldown-timer-toggle');
-    if (cooldownToggleBtn) {
-      cooldownToggleBtn.addEventListener('click', toggleCooldownTimer);
+    if (global.TitanVoice) {
+      global.TitanVoice.cancelSpeech();
+      global.TitanVoice.releaseWakeLock();
     }
 
-    const finishCooldownBtn = document.getElementById('btn-finish-cooldown');
-    if (finishCooldownBtn) {
-      finishCooldownBtn.addEventListener('click', finishWorkoutToSummary);
+    activeWorkout = null;
+    document.body.setAttribute('data-session-active', 'false');
+    const playerEl = byId('workout-player');
+    if (playerEl) {
+      playerEl.hidden = true;
     }
 
-    const summaryExportBtn = document.getElementById('btn-summary-export');
-    if (summaryExportBtn) {
-      summaryExportBtn.addEventListener('click', exportBackupJson);
-    }
+    renderRutinaView();
+    if (currentTab === 'calendario') renderCalendarView();
+    if (currentTab === 'cupones') renderCuponesView();
+  }
 
-    const summaryDoneBtn = document.getElementById('btn-summary-done');
-    if (summaryDoneBtn) {
-      summaryDoneBtn.addEventListener('click', function () {
-        activeSession = null;
-        transitionTo(STATES.IDLE);
+  // ==========================================================
+  // RESPALDO EXPORTAR / IMPORTAR JSON
+  // ==========================================================
+  async function handleExportBackup() {
+    if (!global.TitanStore) return;
+    try {
+      const data = await global.TitanStore.exportBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json'
       });
-    }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'titan-forge-copia-' + toLocalDateIso(new Date()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 1500);
+      showUndoToast('✓ Copia de seguridad descargada', null);
+    } catch (_) {}
+  }
 
-    const exportJsonBtn = document.getElementById('btn-export-json');
-    if (exportJsonBtn) {
-      exportJsonBtn.addEventListener('click', exportBackupJson);
+  async function handleImportBackupFile(file) {
+    if (!file || !global.TitanStore) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await global.TitanStore.importBackup(parsed);
+      await hydrateAllFromStore();
+      applyGlobalSettingsToDOM();
+      switchTab(currentTab);
+      showUndoToast('✓ Tus datos fueron recuperados con éxito', null);
+    } catch (_) {
+      showUndoToast('No se pudo leer ese archivo de copia', null);
     }
+  }
 
-    const importJsonInput = document.getElementById('input-import-json');
-    if (importJsonInput) {
-      importJsonInput.addEventListener('change', function (evt) {
-        const file = evt.target.files && evt.target.files[0];
-        if (file) {
-          importBackupJson(file);
+  // ==========================================================
+  // EVENT LISTENERS (100% DEL CONTRATO DOM V2)
+  // ==========================================================
+  function bindEvents() {
+    // Wake lock badge listener
+    if (global.TitanVoice) {
+      global.TitanVoice.onWakeLockChange(function (isActive) {
+        const wlBadge = byId('wake-lock-badge');
+        if (wlBadge) {
+          wlBadge.classList.toggle('active', Boolean(isActive));
         }
       });
     }
 
-    const resetDataBtn = document.getElementById('btn-reset-data');
-    if (resetDataBtn) {
-      resetDataBtn.addEventListener('click', function () {
-        appState = createDefaultState();
-        saveState();
-        syncDailyHabitsUI();
-        renderIdleScreen();
-        closeModal('modal-data');
+    // Onboarding
+    const onbOverlay = byId('onboarding-overlay');
+    if (onbOverlay) {
+      onbOverlay.addEventListener('click', async function (evt) {
+        const fontBtn = evt.target.closest('.font-choice-btn');
+        if (fontBtn) {
+          const font = fontBtn.getAttribute('data-font') || 'normal';
+          settings = await global.TitanStore.saveSettings({ fontSize: font });
+          syncOnboardingSelections();
+          applyGlobalSettingsToDOM();
+          return;
+        }
+
+        const focusBtn = evt.target.closest('.profile-choice-btn');
+        if (focusBtn) {
+          const focus = focusBtn.getAttribute('data-focus') || 'activo';
+          settings = await global.TitanStore.saveSettings({ focus: focus });
+          syncOnboardingSelections();
+          renderRutinaView();
+          return;
+        }
+
+        const paceBtn = evt.target.closest('.pace-choice-btn');
+        if (paceBtn) {
+          const pace = paceBtn.getAttribute('data-pace') || 'medio';
+          settings = await global.TitanStore.saveSettings({ pace: pace });
+          syncOnboardingSelections();
+          applyGlobalSettingsToDOM();
+        }
       });
     }
 
-    ['chk-water', 'chk-fiber', 'chk-nosoda'].forEach(function (chkId) {
-      const el = document.getElementById(chkId);
-      if (el) {
-        el.addEventListener('change', updateDailyHabit);
+    const onbNext1 = byId('btn-onb-next-1');
+    if (onbNext1) {
+      onbNext1.addEventListener('click', function () {
+        showOnboardingStep(2);
+      });
+    }
+
+    const onbBack2 = byId('btn-onb-back-2');
+    if (onbBack2) {
+      onbBack2.addEventListener('click', function () {
+        showOnboardingStep(1);
+      });
+    }
+
+    const onbNext2 = byId('btn-onb-next-2');
+    if (onbNext2) {
+      onbNext2.addEventListener('click', function () {
+        showOnboardingStep(3);
+      });
+    }
+
+    const onbBack3 = byId('btn-onb-back-3');
+    if (onbBack3) {
+      onbBack3.addEventListener('click', function () {
+        showOnboardingStep(2);
+      });
+    }
+
+    const onbFinish = byId('btn-onb-finish');
+    if (onbFinish) {
+      onbFinish.addEventListener('click', async function () {
+        if (global.TitanVoice) {
+          global.TitanVoice.unlockAll();
+          global.TitanVoice.playPhaseChime('start');
+          global.TitanVoice.speak('Sonido listo. Empecemos cuando quieras, a tu propio ritmo.');
+        }
+        settings = await global.TitanStore.saveSettings({ onboardingCompleted: true });
+        if (onbOverlay) {
+          onbOverlay.hidden = true;
+        }
+        renderRutinaView();
+      });
+    }
+
+    // Bottom Navigation
+    const bottomNav = byId('bottom-nav');
+    if (bottomNav) {
+      bottomNav.addEventListener('click', function (evt) {
+        const tabBtn = evt.target.closest('.nav-tab');
+        if (!tabBtn) return;
+        const tab = tabBtn.getAttribute('data-tab');
+        if (tab) {
+          switchTab(tab);
+        }
+      });
+    }
+
+    // Calendario
+    const prevMonthBtn = byId('cal-prev-month');
+    if (prevMonthBtn) {
+      prevMonthBtn.addEventListener('click', function () {
+        calendarCursor.month -= 1;
+        if (calendarCursor.month < 0) {
+          calendarCursor.month = 11;
+          calendarCursor.year -= 1;
+        }
+        renderCalendarView();
+      });
+    }
+
+    const nextMonthBtn = byId('cal-next-month');
+    if (nextMonthBtn) {
+      nextMonthBtn.addEventListener('click', function () {
+        calendarCursor.month += 1;
+        if (calendarCursor.month > 11) {
+          calendarCursor.month = 0;
+          calendarCursor.year += 1;
+        }
+        renderCalendarView();
+      });
+    }
+
+    const calGrid = byId('cal-grid');
+    if (calGrid) {
+      calGrid.addEventListener('click', function (evt) {
+        const dayBtn = evt.target.closest('.cal-day');
+        if (!dayBtn) return;
+        const dateIso = dayBtn.getAttribute('data-date');
+        if (dateIso) {
+          selectedCalendarDate = dateIso;
+          renderCalendarView();
+        }
+      });
+    }
+
+    // Alimentación y Hábitos
+    const habitsList = byId('daily-habits-list');
+    if (habitsList) {
+      habitsList.addEventListener('click', function (evt) {
+        const card = evt.target.closest('.habit-card');
+        if (!card) return;
+        const key = card.getAttribute('data-habit');
+        if (key) {
+          toggleHabit(key);
+        }
+      });
+    }
+
+    const toggleEquivBtn = byId('btn-toggle-equivalencias');
+    if (toggleEquivBtn) {
+      toggleEquivBtn.addEventListener('click', function () {
+        const panel = byId('alaya-equivalencias-panel');
+        if (!panel) return;
+        const willShow = panel.hidden;
+        panel.hidden = !willShow;
+        toggleEquivBtn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+        toggleEquivBtn.textContent = willShow
+          ? 'Ocultar lista de alimentos y medidas de casa'
+          : 'Ver lista de alimentos y medidas de casa';
+      });
+    }
+
+    const alayaFilters = byId('alaya-group-filters');
+    if (alayaFilters) {
+      alayaFilters.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('[data-alaya-group]');
+        if (!btn) return;
+        selectedAlayaGroup = btn.getAttribute('data-alaya-group') || 'todos';
+        renderAlayaEquivalencias();
+      });
+    }
+
+    // Rutina
+    const startTodayBtn = byId('btn-start-today');
+    if (startTodayBtn) {
+      startTodayBtn.addEventListener('click', function () {
+        startWorkoutSession('completa');
+      });
+    }
+
+    const startShortBtn = byId('btn-start-short-20m');
+    if (startShortBtn) {
+      startShortBtn.addEventListener('click', function () {
+        startWorkoutSession('corta');
+      });
+    }
+
+    const startMicroBtn = byId('btn-start-micro-5m');
+    if (startMicroBtn) {
+      startMicroBtn.addEventListener('click', function () {
+        startWorkoutSession('micro5m');
+      });
+    }
+
+    // Cupones
+    const wildcardsGrid = byId('wildcards-grid');
+    if (wildcardsGrid) {
+      wildcardsGrid.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('[data-redeem-wildcard]');
+        if (!btn) return;
+        redeemWildcard(btn.getAttribute('data-redeem-wildcard'));
+      });
+    }
+
+    const rewardsGrid = byId('rewards-grid');
+    if (rewardsGrid) {
+      rewardsGrid.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('[data-redeem-reward]');
+        if (!btn) return;
+        redeemReward(btn.getAttribute('data-redeem-reward'));
+      });
+    }
+
+    // Ajustes
+    const settingsPaceGroup = byId('settings-pace-group');
+    if (settingsPaceGroup) {
+      settingsPaceGroup.addEventListener('click', async function (evt) {
+        const btn = evt.target.closest('.settings-pace-btn');
+        if (!btn) return;
+        const pace = btn.getAttribute('data-pace') || 'medio';
+        settings = await global.TitanStore.saveSettings({ pace: pace });
+        applyGlobalSettingsToDOM();
+      });
+    }
+
+    const settingsFontGroup = byId('settings-font-group');
+    if (settingsFontGroup) {
+      settingsFontGroup.addEventListener('click', async function (evt) {
+        const btn = evt.target.closest('.settings-font-btn');
+        if (!btn) return;
+        const font = btn.getAttribute('data-font') || 'normal';
+        settings = await global.TitanStore.saveSettings({ fontSize: font });
+        applyGlobalSettingsToDOM();
+      });
+    }
+
+    const voiceChk = byId('toggle-voice-guide');
+    if (voiceChk) {
+      voiceChk.addEventListener('change', async function () {
+        settings = await global.TitanStore.saveSettings({
+          voiceGuide: Boolean(voiceChk.checked)
+        });
+        applyGlobalSettingsToDOM();
+      });
+    }
+
+    const sfxChk = byId('toggle-sound-fx');
+    if (sfxChk) {
+      sfxChk.addEventListener('change', async function () {
+        settings = await global.TitanStore.saveSettings({
+          soundFx: Boolean(sfxChk.checked)
+        });
+        applyGlobalSettingsToDOM();
+      });
+    }
+
+    const openBankBtn = byId('btn-open-bank');
+    if (openBankBtn) {
+      openBankBtn.addEventListener('click', function () {
+        renderBankDialog();
+        openSheet('dialog-bank');
+      });
+    }
+
+    const openAlayaEditorBtn = byId('btn-open-alaya-editor');
+    if (openAlayaEditorBtn) {
+      openAlayaEditorBtn.addEventListener('click', function () {
+        const desInput = byId('alaya-edit-desayuno');
+        const almInput = byId('alaya-edit-almuerzo');
+        const cenInput = byId('alaya-edit-cena');
+        if (desInput) desInput.value = (alayaPlan && alayaPlan.desayuno) || '';
+        if (almInput) almInput.value = (alayaPlan && alayaPlan.almuerzo) || '';
+        if (cenInput) cenInput.value = (alayaPlan && alayaPlan.cena) || '';
+        openSheet('dialog-alaya-editor');
+      });
+    }
+
+    const openInstallBtn = byId('btn-open-install-guide');
+    if (openInstallBtn) {
+      openInstallBtn.addEventListener('click', function () {
+        openSheet('dialog-install-guide');
+      });
+    }
+
+    const exportBtn = byId('btn-export-backup');
+    if (exportBtn) {
+      exportBtn.addEventListener('click', handleExportBackup);
+    }
+
+    const importBtn = byId('btn-import-backup');
+    const importInput = byId('input-import-backup');
+    if (importBtn && importInput) {
+      importBtn.addEventListener('click', function () {
+        importInput.value = '';
+        importInput.click();
+      });
+      importInput.addEventListener('change', function (evt) {
+        const file = evt.target.files && evt.target.files[0];
+        if (file) {
+          handleImportBackupFile(file);
+        }
+      });
+    }
+
+    // Reproductor Manos Libres
+    const exitWorkoutBtn = byId('btn-exit-workout');
+    if (exitWorkoutBtn) {
+      exitWorkoutBtn.addEventListener('click', function () {
+        if (activeWorkout && !activeWorkout.isPaused) {
+          togglePlayerPause();
+        }
+        openSheet('dialog-exit-confirm');
+      });
+    }
+
+    const cancelExitBtn = byId('btn-cancel-exit');
+    if (cancelExitBtn) {
+      cancelExitBtn.addEventListener('click', function () {
+        closeSheet('dialog-exit-confirm');
+        if (activeWorkout && activeWorkout.isPaused) {
+          togglePlayerPause();
+        }
+      });
+    }
+
+    const confirmExitBtn = byId('btn-confirm-exit');
+    if (confirmExitBtn) {
+      confirmExitBtn.addEventListener('click', async function () {
+        closeSheet('dialog-exit-confirm');
+        if (activeWorkout && activeWorkout.completedExercisesCount > 0 && global.TitanStore) {
+          const mins = Math.max(1, Math.round((Date.now() - activeWorkout.startedAtMs) / 60000));
+          const partialPts = 10;
+          const rec = await global.TitanStore.addHistoryEntry({
+            date: toLocalDateIso(new Date()),
+            sessionIndex: activeWorkout.sessionIndex,
+            title: activeWorkout.title + ' (avance parcial)',
+            mode: 'micro5m',
+            durationMinutes: mins,
+            pointsEarned: partialPts,
+            muscles: activeWorkout.muscles.slice(0, 2),
+            exercisesDone: activeWorkout.completedExercisesCount
+          });
+          historyList.unshift(rec);
+          wallet = await global.TitanStore.saveWallet({
+            points: (wallet ? wallet.points : 0) + partialPts
+          });
+          showUndoToast('✓ Guardamos lo que avanzaste hoy (+10 pts)', null);
+        }
+        closeWorkoutPlayer();
+      });
+    }
+
+    const muteBtn = byId('btn-player-mute');
+    if (muteBtn) {
+      muteBtn.addEventListener('click', async function () {
+        const currentlyMuted = !settings.voiceGuide && !settings.soundFx;
+        const nextActive = currentlyMuted;
+        settings = await global.TitanStore.saveSettings({
+          voiceGuide: nextActive,
+          soundFx: nextActive
+        });
+        applyGlobalSettingsToDOM();
+      });
+    }
+
+    const pauseBtn = byId('btn-player-pause');
+    if (pauseBtn) {
+      pauseBtn.addEventListener('click', togglePlayerPause);
+    }
+
+    const skipStepBtn = byId('btn-player-skip-step');
+    if (skipStepBtn) {
+      skipStepBtn.addEventListener('click', skipCurrentPlayerStep);
+    }
+
+    const feedbackGroup = byId('feedback-group');
+    if (feedbackGroup) {
+      feedbackGroup.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('.feedback-btn');
+        if (!btn || !activeWorkout) return;
+        const val = btn.getAttribute('data-feedback') || 'bien';
+        activeWorkout.selectedFeedback = val;
+        feedbackGroup.querySelectorAll('.feedback-btn').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-feedback') === val);
+        });
+      });
+    }
+
+    const swapSofterBtn = byId('btn-swap-softer');
+    if (swapSofterBtn) {
+      swapSofterBtn.addEventListener('click', swapNextExerciseToSofter);
+    }
+
+    const nextReadyBtn = byId('btn-next-exercise-ready');
+    if (nextReadyBtn) {
+      nextReadyBtn.addEventListener('click', function () {
+        applyExerciseFeedbackAndAdvance(false);
+      });
+    }
+
+    const victoryFinishBtn = byId('btn-victory-finish');
+    if (victoryFinishBtn) {
+      victoryFinishBtn.addEventListener('click', function () {
+        closeWorkoutPlayer();
+      });
+    }
+
+    // Toast Deshacer
+    const undoBtn = byId('btn-undo-action');
+    if (undoBtn) {
+      undoBtn.addEventListener('click', function () {
+        const fn = undoActionFn;
+        hideUndoToast();
+        if (typeof fn === 'function') {
+          fn();
+        }
+      });
+    }
+
+    // Dialog Banco de Ejercicios
+    const closeBankBtn = byId('btn-close-bank');
+    if (closeBankBtn) {
+      closeBankBtn.addEventListener('click', function () {
+        closeSheet('dialog-bank');
+      });
+    }
+
+    const bankSearchInput = byId('bank-search-input');
+    if (bankSearchInput) {
+      bankSearchInput.addEventListener('input', function () {
+        bankSearchQuery = bankSearchInput.value || '';
+        renderBankDialog();
+      });
+    }
+
+    const bankCatFilters = byId('bank-category-filters');
+    if (bankCatFilters) {
+      bankCatFilters.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('[data-bank-cat]');
+        if (!btn) return;
+        selectedBankCategory = btn.getAttribute('data-bank-cat') || 'todos';
+        renderBankDialog();
+      });
+    }
+
+    const bankNewBtn = byId('btn-bank-new');
+    if (bankNewBtn) {
+      bankNewBtn.addEventListener('click', function () {
+        openBankFormForExercise('');
+      });
+    }
+
+    const bankListEl = byId('bank-exercises-list');
+    if (bankListEl) {
+      bankListEl.addEventListener('click', function (evt) {
+        const editBtn = evt.target.closest('[data-edit-bank-id]');
+        if (!editBtn) return;
+        openBankFormForExercise(editBtn.getAttribute('data-edit-bank-id'));
+      });
+    }
+
+    // Dialog Formulario Banco
+    const bankMediaInput = byId('bank-input-media');
+    if (bankMediaInput) {
+      bankMediaInput.addEventListener('change', function (evt) {
+        const file = evt.target.files && evt.target.files[0];
+        if (!file) return;
+        pendingBankMediaFile = file;
+        revokeBucketUrls('bankForm');
+        const previewUrl = URL.createObjectURL(file);
+        objectUrlBuckets.bankForm.push(previewUrl);
+        const previewBox = byId('bank-media-preview');
+        if (previewBox) {
+          const isVideo = String(file.type || '').indexOf('video') === 0;
+          previewBox.innerHTML = isVideo
+            ? '<video src="' + previewUrl + '" autoplay loop muted playsinline></video>'
+            : '<img src="' + previewUrl + '" alt="Vista previa">';
+        }
+      });
+    }
+
+    const bankForm = byId('bank-form');
+    const saveBankBtn = byId('btn-save-bank-item');
+    if (saveBankBtn) {
+      saveBankBtn.addEventListener('click', function (evt) {
+        evt.preventDefault();
+        saveBankFormItem();
+      });
+    }
+    if (bankForm) {
+      bankForm.addEventListener('submit', function (evt) {
+        evt.preventDefault();
+      });
+    }
+
+    const cancelBankFormBtn = byId('btn-cancel-bank-form');
+    if (cancelBankFormBtn) {
+      cancelBankFormBtn.addEventListener('click', function () {
+        closeSheet('dialog-bank-form');
+      });
+    }
+
+    // Dialog Editor Alaya
+    const saveAlayaBtn = byId('btn-save-alaya');
+    if (saveAlayaBtn) {
+      saveAlayaBtn.addEventListener('click', async function () {
+        const desInput = byId('alaya-edit-desayuno');
+        const almInput = byId('alaya-edit-almuerzo');
+        const cenInput = byId('alaya-edit-cena');
+
+        alayaPlan = await global.TitanStore.saveAlayaPlan(
+          {
+            desayuno: desInput ? desInput.value.trim() : '',
+            almuerzo: almInput ? almInput.value.trim() : '',
+            cena: cenInput ? cenInput.value.trim() : ''
+          },
+          global.TitanData.ALAYA_DEFAULT_PLAN
+        );
+        closeSheet('dialog-alaya-editor');
+        renderAlimentacionView();
+        showUndoToast('✓ Tu plan de comidas fue actualizado', null);
+      });
+    }
+
+    const closeAlayaBtn = byId('btn-close-alaya-editor');
+    if (closeAlayaBtn) {
+      closeAlayaBtn.addEventListener('click', function () {
+        closeSheet('dialog-alaya-editor');
+      });
+    }
+
+    // Dialog Guía de Instalación
+    const closeInstallBtn = byId('btn-close-install-guide');
+    if (closeInstallBtn) {
+      closeInstallBtn.addEventListener('click', function () {
+        closeSheet('dialog-install-guide');
+      });
+    }
+
+    // Cierre al tocar backdrop en cualquier <dialog>
+    ['dialog-bank', 'dialog-bank-form', 'dialog-alaya-editor', 'dialog-install-guide', 'dialog-exit-confirm'].forEach(
+      function (dlgId) {
+        const dlg = byId(dlgId);
+        if (!dlg) return;
+        dlg.addEventListener('click', function (evt) {
+          if (evt.target === dlg) {
+            closeSheet(dlgId);
+          }
+        });
+      }
+    );
+  }
+
+  async function hydrateAllFromStore() {
+    await global.TitanStore.init();
+    const [loadedSettings, loadedProgress, loadedWallet, loadedHistory, loadedHabits, loadedAlaya, loadedCustomEx] =
+      await Promise.all([
+        global.TitanStore.getSettings(),
+        global.TitanStore.getProgressState(),
+        global.TitanStore.getWallet(),
+        global.TitanStore.getAllHistory(),
+        global.TitanStore.getAllHabits(),
+        global.TitanStore.getAlayaPlan(
+          global.TitanData ? global.TitanData.ALAYA_DEFAULT_PLAN : {}
+        ),
+        global.TitanStore.getCustomExercises()
+      ]);
+
+    settings = loadedSettings;
+    progressState = loadedProgress;
+    wallet = loadedWallet;
+    historyList = loadedHistory || [];
+    alayaPlan = loadedAlaya;
+
+    allHabitsMap = {};
+    (loadedHabits || []).forEach(function (h) {
+      if (h && h.date) {
+        allHabitsMap[h.date] = h;
       }
     });
 
-    const catalogModal = document.getElementById('modal-catalog');
-    if (catalogModal) {
-      catalogModal.addEventListener('click', function (evt) {
-        const filterBtn = evt.target.closest('.catalog-filter-btn');
-        if (filterBtn) {
-          renderCatalogModal(filterBtn.getAttribute('data-category'));
-        }
-      });
-    }
-
-    const closeBtns = document.querySelectorAll('.btn-close-modal');
-    closeBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const targetModalId = btn.getAttribute('data-close-modal');
-        if (targetModalId) {
-          closeModal(targetModalId);
-        } else {
-          const parentModal = btn.closest('.modal-overlay');
-          if (parentModal && parentModal.id) {
-            closeModal(parentModal.id);
-          }
-        }
-      });
-    });
-
-    const overlays = document.querySelectorAll('.modal-overlay');
-    overlays.forEach(function (overlay) {
-      overlay.addEventListener('click', function (evt) {
-        if (evt.target === overlay && overlay.id) {
-          closeModal(overlay.id);
-        }
-      });
-    });
-
-    document.addEventListener('visibilitychange', function () {
-      if (
-        document.visibilityState === 'visible' &&
-        currentMachineState !== STATES.IDLE
-      ) {
-        requestWakeLock();
+    customExercisesMap = {};
+    (loadedCustomEx || []).forEach(function (ex) {
+      if (ex && ex.id) {
+        customExercisesMap[ex.id] = ex;
       }
     });
   }
@@ -1903,32 +2614,51 @@
     }
   }
 
-  function init() {
-    loadState();
+  async function bootstrap() {
+    const mainEl = byId('app-main');
+    if (mainEl) {
+      mainEl.setAttribute('data-ready', 'booting');
+    }
+
+    await hydrateAllFromStore();
     bindEvents();
-    syncDailyHabitsUI();
-    renderPlateCalcModal();
-    renderCatalogModal('all');
-    transitionTo(STATES.IDLE);
+    applyGlobalSettingsToDOM();
+
+    const onbOverlay = byId('onboarding-overlay');
+    if (onbOverlay) {
+      if (!settings.onboardingCompleted) {
+        syncOnboardingSelections();
+        showOnboardingStep(1);
+        onbOverlay.hidden = false;
+      } else {
+        onbOverlay.hidden = true;
+      }
+    }
+
+    renderRutinaView();
+    renderAlimentacionView();
+    renderCalendarView();
+    await renderCuponesView();
+
+    if (mainEl) {
+      mainEl.setAttribute('data-ready', 'true');
+    }
+
     registerServiceWorker();
   }
 
   if (global.document) {
     if (global.document.readyState === 'loading') {
-      global.document.addEventListener('DOMContentLoaded', init);
+      global.document.addEventListener('DOMContentLoaded', bootstrap);
     } else {
-      init();
+      bootstrap();
     }
   }
 
   global.TitanApp = {
-    STATES: STATES,
-    init: init,
+    bootstrap: bootstrap,
+    switchTab: switchTab,
     startWorkoutSession: startWorkoutSession,
-    switchSessionToExpress: switchSessionToExpress,
-    exportBackupJson: exportBackupJson,
-    getState: function () {
-      return appState;
-    }
+    calculateSetWorkSeconds: calculateSetWorkSeconds
   };
 })(typeof window !== 'undefined' ? window : globalThis);
