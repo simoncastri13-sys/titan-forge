@@ -1801,7 +1801,7 @@
     fill.style.width = pct + '%';
   }
 
-  function loadPlayerExercise(queueIndex, fromTimerEnd) {
+  function loadPlayerExercise(queueIndex) {
     if (!activeWorkout) return;
     stopTransitionInterval();
     activeWorkout.inTransitionStage = false;
@@ -1855,14 +1855,14 @@
 
     showPlayerStage('active');
     syncPauseButtonUI();
-    startPlayerStep(0, Boolean(fromTimerEnd));
+    startPlayerStep(0);
   }
 
-  function startPlayerStep(stepIdx, fromTimerEnd) {
+  function startPlayerStep(stepIdx) {
     if (!activeWorkout) return;
     const step = activeWorkout.currentSteps[stepIdx];
     if (!step) {
-      onCurrentExerciseFinished(fromTimerEnd);
+      onCurrentExerciseFinished();
       return;
     }
 
@@ -1901,20 +1901,15 @@
     }
 
     if (global.TitanVoice) {
-      if (!fromTimerEnd) {
-        if (step.kind === 'work') {
-          global.TitanVoice.playPhaseChime('start');
-        } else if (step.kind === 'side_switch') {
-          global.TitanVoice.playPhaseChime('side_switch');
-        } else {
-          global.TitanVoice.playPhaseChime('rest');
-        }
+      if (step.kind === 'work') {
+        global.TitanVoice.playPhaseChime('start');
+      } else if (step.kind === 'side_switch') {
+        global.TitanVoice.playPhaseChime('side_switch');
+      } else {
+        global.TitanVoice.playPhaseChime('rest');
       }
       if (step.voiceIntro) {
-        global.TitanVoice.speak(step.voiceIntro, {
-          interrupt: true,
-          delayMs: fromTimerEnd ? 380 : 0
-        });
+        global.TitanVoice.speak(step.voiceIntro, { interrupt: true });
       }
     }
 
@@ -2100,9 +2095,9 @@
       if (activeWorkout.stepRemainingSec <= 0) {
         const nextIdx = activeWorkout.currentStepIdx + 1;
         if (nextIdx < activeWorkout.currentSteps.length) {
-          startPlayerStep(nextIdx, true);
+          startPlayerStep(nextIdx);
         } else {
-          onCurrentExerciseFinished(true);
+          onCurrentExerciseFinished();
         }
       }
     }, 1000);
@@ -2197,7 +2192,7 @@
     );
   }
 
-  function onCurrentExerciseFinished(fromTimerEnd) {
+  function onCurrentExerciseFinished() {
     if (!activeWorkout) return;
     stopPlayerInterval();
     activeWorkout.completedExercisesCount += 1;
@@ -2213,7 +2208,7 @@
     }
 
     if (activeWorkout.mode === 'pieza') {
-      loadPlayerExercise(nextQueueIdx, Boolean(fromTimerEnd));
+      loadPlayerExercise(nextQueueIdx);
       return;
     }
 
@@ -2255,16 +2250,14 @@
 
     const nextEx = resolveExercise(activeWorkout.queue[nextQueueIdx].exerciseId);
     if (global.TitanVoice) {
-      if (!fromTimerEnd) {
-        global.TitanVoice.playPhaseChime('exercise_done');
-      }
+      global.TitanVoice.playPhaseChime('exercise_done');
       global.TitanVoice.speak(
         '¡Muy bien hecho! Descansa ' +
           restBetweenSec +
           ' segundos. Sigue ' +
           (nextEx ? nextEx.name : 'el próximo movimiento') +
           ', empieza solo al terminar la cuenta.',
-        { interrupt: true, delayMs: fromTimerEnd ? 380 : 0 }
+        { interrupt: true }
       );
     }
   }
@@ -2351,7 +2344,7 @@
       if (activeWorkout.transitionRemainingSec <= 0) {
         stopTransitionInterval();
         activeWorkout.inTransitionStage = false;
-        applyExerciseFeedbackAndAdvance(false, true);
+        applyExerciseFeedbackAndAdvance(false);
       }
     }, 1000);
   }
@@ -2413,7 +2406,7 @@
     }
   }
 
-  async function applyExerciseFeedbackAndAdvance(finishAfter, fromTimerEnd) {
+  async function applyExerciseFeedbackAndAdvance(finishAfter) {
     if (!activeWorkout || !global.TitanStore || !progressState) return;
     stopTransitionInterval();
     activeWorkout.inTransitionStage = false;
@@ -2481,7 +2474,7 @@
     if (finishAfter) {
       await completeWorkoutToVictory();
     } else {
-      loadPlayerExercise(activeWorkout.currentExerciseIdx + 1, Boolean(fromTimerEnd));
+      loadPlayerExercise(activeWorkout.currentExerciseIdx + 1);
     }
   }
 

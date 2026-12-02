@@ -1,4 +1,4 @@
-const CACHE_NAME = 'titan-forge-v7';
+const CACHE_NAME = 'titan-forge-v6';
 
 const APP_SHELL = [
   './',
