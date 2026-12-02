@@ -483,17 +483,25 @@
       </div>
     </section>
 
-    <!-- Etapa transición manual -->
+    <!-- Etapa transición automática entre ejercicios -->
     <section id="player-transition-stage" class="player-stage player-stage-transition" hidden>
       <div class="transition-scroll">
         <div class="transition-done">
           <span class="transition-check" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           </span>
           <h2 id="transition-completed-title" class="transition-title">¡Ejercicio terminado!</h2>
-          <p class="transition-sub">¿Cómo se sintió?</p>
         </div>
 
+        <div id="transition-timer-box" class="card transition-timer-box" aria-label="Descanso entre ejercicios">
+          <span id="transition-rest-label" class="phase-pill rest">Descanso automático · El siguiente empieza solo</span>
+          <div id="transition-timer-digits" class="timer-digits transition-timer-digits" aria-live="off">01:00</div>
+          <div class="progress-track player-timer-track">
+            <div id="transition-timer-progress" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <p class="transition-sub">Opcional: ¿cómo se sintió el anterior?</p>
         <div id="feedback-group" class="feedback-group" role="group" aria-label="Cómo se sintió">
           <button class="feedback-btn feedback-soft" type="button" data-feedback="suave">
             <span class="feedback-emoji" aria-hidden="true">😌</span>
@@ -520,8 +528,11 @@
         </article>
       </div>
 
-      <div class="thumb-zone player-controls">
-        <button id="btn-next-exercise-ready" class="btn btn-primary btn-xl btn-block btn-tall" type="button">Ya estoy listo → Siguiente ejercicio</button>
+      <div class="thumb-zone player-controls transition-controls">
+        <div class="transition-primary-row">
+          <button id="btn-transition-pause" class="btn btn-dark btn-xl" type="button">⏸ Pausar descanso</button>
+          <button id="btn-next-exercise-ready" class="btn btn-primary btn-xl" type="button">⏭ Empezar ya</button>
+        </div>
         <button id="btn-swap-softer" class="btn btn-ghost btn-lg btn-block" type="button">🌿 Cambiar por uno más suave</button>
       </div>
     </section>

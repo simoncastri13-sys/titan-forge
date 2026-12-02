@@ -1,4 +1,4 @@
-const CACHE_NAME = 'titan-forge-v5';
+const CACHE_NAME = 'titan-forge-v6';
 
 const APP_SHELL = [
   './',
@@ -15,7 +15,8 @@ const APP_SHELL = [
   './assets/exercises/zancadas-aire.jpg',
   './assets/exercises/marcha-rodillas.jpg',
   './assets/exercises/jumping-jacks.jpg',
-  './assets/exercises/escaladores-suelo.jpg'
+  './assets/exercises/escaladores-suelo.jpg',
+  './assets/exercises/cuerda-saltar.jpg'
 ];
 
 self.addEventListener('install', function (event) {

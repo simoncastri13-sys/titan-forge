@@ -54,6 +54,8 @@
 
   let activeWorkout = null;
   let playerTickInterval = null;
+  let transitionTimerInterval = null;
+  let treadmillFlashTimeout = null;
 
   function byId(id) {
     return document.getElementById(id);
@@ -230,6 +232,53 @@
         ? progressState.exerciseProgress[ex.id]
         : null;
 
+    const completedTotal = progressState ? Number(progressState.completedTotal) || 0 : 0;
+    const phase =
+      global.TitanData && typeof global.TitanData.resolveTrainingPhase === 'function'
+        ? global.TitanData.resolveTrainingPhase(completedTotal)
+        : completedTotal >= 8
+        ? 2
+        : 1;
+
+    if (ex.phase1Prescription && ex.phase2Prescription) {
+      const phaseCfg = phase === 2 ? ex.phase2Prescription : ex.phase1Prescription;
+      let pSets = phaseCfg.sets;
+      let pSeconds = phaseCfg.seconds;
+      let pRest = phaseCfg.restSeconds || ex.restSeconds || 35;
+      const deltaSec = saved && typeof saved.phaseSecondsDelta === 'number' ? saved.phaseSecondsDelta : 0;
+
+      if (ex.isAbdomen) {
+        const minAb = phase === 2 ? 28 : 22;
+        const maxAb = phase === 2 ? 32 : 25;
+        pSeconds = Math.max(minAb, Math.min(maxAb, pSeconds + deltaSec));
+      } else if (ex.isJumpRope) {
+        const minJr = phase === 2 ? 50 : 45;
+        const maxJr = phase === 2 ? 55 : 50;
+        pSeconds = Math.max(minJr, Math.min(maxJr, pSeconds + deltaSec));
+      }
+
+      if (mode === 'corta' && pSets > 2) {
+        pSets = 2;
+      }
+      if (mode === 'micro5m') {
+        pSets = 1;
+      }
+      if (activeWildcard === 'wc_una_serie_menos' && pSets > 1) {
+        pSets = pSets - 1;
+      }
+      if (activeWildcard === 'wc_aire_extra') {
+        pRest += 15;
+      }
+
+      return {
+        sets: Math.max(1, pSets),
+        reps: ex.defaultReps || 10,
+        seconds: pSeconds,
+        restSeconds: Math.max(15, pRest),
+        loadHint: (saved && saved.loadHint) || ex.loadHint || ''
+      };
+    }
+
     let sets = saved && saved.sets ? saved.sets : ex.defaultSets || 3;
     let reps = saved && saved.reps ? saved.reps : ex.defaultReps || 10;
     let seconds = saved && saved.seconds ? saved.seconds : ex.defaultSeconds || 35;
@@ -274,6 +323,13 @@
         }, 0);
       }
       return prescription.seconds || 180;
+    }
+
+    if (ex && ex.isDirectFixedTimed) {
+      return Math.max(
+        15,
+        Math.round(Number(prescription.seconds) || Number(ex.defaultSeconds) || 24)
+      );
     }
 
     if (ex && ex.isTimed) {
@@ -1747,6 +1803,9 @@
 
   function loadPlayerExercise(queueIndex) {
     if (!activeWorkout) return;
+    stopTransitionInterval();
+    activeWorkout.inTransitionStage = false;
+    activeWorkout.isTransitionPaused = false;
     const item = activeWorkout.queue[queueIndex];
     if (!item) {
       completeWorkoutToVictory();
@@ -1810,7 +1869,13 @@
     activeWorkout.currentStepIdx = stepIdx;
     activeWorkout.stepTotalSec = Math.max(1, step.durationSec);
     activeWorkout.stepRemainingSec = activeWorkout.stepTotalSec;
+    activeWorkout.stepStartedAtMs = Date.now();
+    activeWorkout.stepPausedAccumMs = 0;
+    activeWorkout.pauseStartedAtMs = 0;
     activeWorkout.announcedSegmentAlertKey = '';
+    activeWorkout.announcedPreAlert = {};
+    activeWorkout.announcedChange = { 0: true };
+    activeWorkout.lastAnnouncedSegmentIdx = 0;
 
     const pillEl = byId('player-phase-pill');
     if (pillEl) {
@@ -1826,6 +1891,7 @@
 
     const treadmillBadge = byId('player-treadmill-badge');
     if (treadmillBadge) {
+      treadmillBadge.classList.remove('level-flash');
       if (step.isTreadmill && Array.isArray(step.treadmillSegments) && step.treadmillSegments.length) {
         treadmillBadge.hidden = false;
         treadmillBadge.textContent = 'Nivel ' + step.treadmillSegments[0].level;
@@ -1852,11 +1918,47 @@
     ensurePlayerIntervalRunning();
   }
 
-  function updateTreadmillSegmentState(step) {
-    if (!step || !step.isTreadmill || !Array.isArray(step.treadmillSegments)) return;
-    const elapsed = activeWorkout.stepTotalSec - activeWorkout.stepRemainingSec;
+  function triggerTreadmillBadgeFlash(badgeEl) {
+    if (!badgeEl) return;
+    if (treadmillFlashTimeout) {
+      clearTimeout(treadmillFlashTimeout);
+      treadmillFlashTimeout = null;
+    }
+    badgeEl.classList.remove('level-flash');
+    void badgeEl.offsetWidth;
+    badgeEl.classList.add('level-flash');
+    treadmillFlashTimeout = setTimeout(function () {
+      badgeEl.classList.remove('level-flash');
+      treadmillFlashTimeout = null;
+    }, 2200);
+  }
+
+  function updateTreadmillSegmentState(step, overrideElapsedSec) {
+    if (!activeWorkout || !step || !step.isTreadmill || !Array.isArray(step.treadmillSegments)) {
+      return;
+    }
+
+    const wallElapsed = activeWorkout.stepStartedAtMs
+      ? Math.max(
+          0,
+          Math.floor(
+            (Date.now() -
+              activeWorkout.stepStartedAtMs -
+              (activeWorkout.stepPausedAccumMs || 0)) /
+              1000
+          )
+        )
+      : 0;
+    const remElapsed = Math.max(0, activeWorkout.stepTotalSec - activeWorkout.stepRemainingSec);
+    const elapsed =
+      typeof overrideElapsedSec === 'number'
+        ? Math.max(0, overrideElapsedSec)
+        : Math.max(wallElapsed, remElapsed);
+
+    activeWorkout.stepRemainingSec = Math.max(0, activeWorkout.stepTotalSec - elapsed);
+
     let cursor = 0;
-    let activeSegIndex = 0;
+    let activeSegIndex = step.treadmillSegments.length - 1;
     let secLeftInSeg = 0;
 
     for (let i = 0; i < step.treadmillSegments.length; i += 1) {
@@ -1879,29 +1981,61 @@
       badge.textContent = 'Nivel ' + curSeg.level;
     }
 
-    if (nextSeg && secLeftInSeg === 5) {
-      const alertKey = 'seg_' + activeSegIndex + '_5s';
-      if (activeWorkout.announcedSegmentAlertKey !== alertKey) {
-        activeWorkout.announcedSegmentAlertKey = alertKey;
-        const msg =
-          'En 5 segundos pasa al Nivel ' + nextSeg.level + ' en tu caminadora.';
-        if (cueEl) cueEl.textContent = msg;
-        if (global.TitanVoice) {
-          global.TitanVoice.playPhaseChime('level_alert');
-          global.TitanVoice.speak(msg, { interrupt: true });
-        }
+    if (!activeWorkout.announcedPreAlert) {
+      activeWorkout.announcedPreAlert = {};
+    }
+    if (!activeWorkout.announcedChange) {
+      activeWorkout.announcedChange = { 0: true };
+    }
+    if (typeof activeWorkout.lastAnnouncedSegmentIdx !== 'number') {
+      activeWorkout.lastAnnouncedSegmentIdx = 0;
+    }
+
+    if (
+      activeSegIndex > activeWorkout.lastAnnouncedSegmentIdx &&
+      !activeWorkout.announcedChange[activeSegIndex]
+    ) {
+      const prevSeg = step.treadmillSegments[activeWorkout.lastAnnouncedSegmentIdx] || curSeg;
+      activeWorkout.announcedChange[activeSegIndex] = true;
+      activeWorkout.lastAnnouncedSegmentIdx = activeSegIndex;
+
+      const actionPhrase =
+        curSeg.level > prevSeg.level
+          ? 'Sube ahora al Nivel ' + curSeg.level
+          : curSeg.level < prevSeg.level
+          ? 'Baja ahora al Nivel ' + curSeg.level
+          : 'Mantén el Nivel ' + curSeg.level;
+
+      const fullMsg = actionPhrase + '. ' + (curSeg.cue || '');
+      if (cueEl) cueEl.textContent = fullMsg;
+      triggerTreadmillBadgeFlash(badge);
+
+      if (global.TitanVoice) {
+        global.TitanVoice.playPhaseChime('level_alert');
+        global.TitanVoice.speak(fullMsg, { interrupt: true });
       }
-    } else if (secLeftInSeg === curSeg.seconds && activeSegIndex > 0) {
-      const changeKey = 'seg_' + activeSegIndex + '_now';
-      if (activeWorkout.announcedSegmentAlertKey !== changeKey) {
-        activeWorkout.announcedSegmentAlertKey = changeKey;
-        if (cueEl) cueEl.textContent = curSeg.cue;
-        if (global.TitanVoice) {
-          global.TitanVoice.playPhaseChime('start');
-          global.TitanVoice.speak('Ahora Nivel ' + curSeg.level + '. ' + curSeg.cue, {
-            interrupt: true
-          });
-        }
+      return;
+    }
+
+    if (
+      nextSeg &&
+      secLeftInSeg <= 5 &&
+      secLeftInSeg > 0 &&
+      !activeWorkout.announcedPreAlert[activeSegIndex]
+    ) {
+      activeWorkout.announcedPreAlert[activeSegIndex] = true;
+      const nextDirection =
+        nextSeg.level > curSeg.level
+          ? 'subir al Nivel ' + nextSeg.level
+          : nextSeg.level < curSeg.level
+          ? 'bajar al Nivel ' + nextSeg.level
+          : 'seguir en Nivel ' + nextSeg.level;
+      const preMsg =
+        'En ' + secLeftInSeg + ' segundos prepárate para ' + nextDirection + ' en tu caminadora.';
+      if (cueEl) cueEl.textContent = preMsg;
+      if (global.TitanVoice) {
+        global.TitanVoice.playPhaseChime('level_alert');
+        global.TitanVoice.speak(preMsg, { interrupt: true });
       }
     }
   }
@@ -1929,7 +2063,21 @@
     playerTickInterval = setInterval(function () {
       if (!activeWorkout || activeWorkout.isPaused) return;
 
-      activeWorkout.stepRemainingSec = Math.max(0, activeWorkout.stepRemainingSec - 1);
+      const wallElapsedSec = activeWorkout.stepStartedAtMs
+        ? Math.max(
+            0,
+            Math.floor(
+              (Date.now() -
+                activeWorkout.stepStartedAtMs -
+                (activeWorkout.stepPausedAccumMs || 0)) /
+                1000
+            )
+          )
+        : 0;
+      const decRem = Math.max(0, activeWorkout.stepRemainingSec - 1);
+      const wallRem = Math.max(0, activeWorkout.stepTotalSec - wallElapsedSec);
+      activeWorkout.stepRemainingSec = Math.min(decRem, wallRem);
+
       const currentStep = activeWorkout.currentSteps[activeWorkout.currentStepIdx];
 
       if (currentStep && currentStep.isTreadmill) {
@@ -1955,11 +2103,19 @@
     }, 1000);
   }
 
+  function stopTransitionInterval() {
+    if (transitionTimerInterval) {
+      clearInterval(transitionTimerInterval);
+      transitionTimerInterval = null;
+    }
+  }
+
   function stopPlayerInterval() {
     if (playerTickInterval) {
       clearInterval(playerTickInterval);
       playerTickInterval = null;
     }
+    stopTransitionInterval();
   }
 
   function syncPauseButtonUI() {
@@ -1970,7 +2126,18 @@
 
   function togglePlayerPause() {
     if (!activeWorkout) return;
+    if (activeWorkout.inTransitionStage) {
+      toggleTransitionPause();
+      return;
+    }
     activeWorkout.isPaused = !activeWorkout.isPaused;
+    if (activeWorkout.isPaused) {
+      activeWorkout.pauseStartedAtMs = Date.now();
+    } else if (activeWorkout.pauseStartedAtMs > 0) {
+      activeWorkout.stepPausedAccumMs =
+        (activeWorkout.stepPausedAccumMs || 0) + (Date.now() - activeWorkout.pauseStartedAtMs);
+      activeWorkout.pauseStartedAtMs = 0;
+    }
     syncPauseButtonUI();
 
     const vid = byId('player-video');
@@ -2048,6 +2215,20 @@
     revokeBucketUrls('transition');
     activeWorkout.selectedFeedback = 'bien';
 
+    let restBetweenSec =
+      activeWorkout.mode === 'corta' ? 45 : activeWorkout.mode === 'micro5m' ? 30 : 60;
+    if (progressState && progressState.activeWildcard === 'wc_aire_extra') {
+      restBetweenSec += 15;
+    }
+
+    activeWorkout.inTransitionStage = true;
+    activeWorkout.isTransitionPaused = false;
+    activeWorkout.transitionTotalSec = restBetweenSec;
+    activeWorkout.transitionRemainingSec = restBetweenSec;
+    activeWorkout.transitionStartedAtMs = Date.now();
+    activeWorkout.transitionPausedAccumMs = 0;
+    activeWorkout.transitionPauseStartedAtMs = 0;
+
     const doneTitleEl = byId('transition-completed-title');
     if (doneTitleEl && activeWorkout.currentExercise) {
       doneTitleEl.textContent = '¡Terminaste: ' + activeWorkout.currentExercise.name + '!';
@@ -2061,19 +2242,111 @@
     }
 
     renderTransitionNextPreview();
+    syncTransitionPauseUI();
+    updateTransitionTimerUI();
     showPlayerStage('transition');
     updateSessionOverallProgress();
+    ensureTransitionIntervalRunning();
 
     const nextEx = resolveExercise(activeWorkout.queue[nextQueueIdx].exerciseId);
     if (global.TitanVoice) {
-      global.TitanVoice.playPhaseChime('rest');
+      global.TitanVoice.playPhaseChime('exercise_done');
       global.TitanVoice.speak(
-        '¡Muy bien hecho! Tómate el aire que necesites. Sigue ' +
+        '¡Muy bien hecho! Descansa ' +
+          restBetweenSec +
+          ' segundos. Sigue ' +
           (nextEx ? nextEx.name : 'el próximo movimiento') +
-          '. Toca el botón verde cuando estés listo.',
+          ', empieza solo al terminar la cuenta.',
         { interrupt: true }
       );
     }
+  }
+
+  function updateTransitionTimerUI() {
+    if (!activeWorkout) return;
+    const digitsEl = byId('transition-timer-digits');
+    const progEl = byId('transition-timer-progress');
+    if (digitsEl) {
+      digitsEl.textContent = formatTimerClock(activeWorkout.transitionRemainingSec || 0);
+    }
+    if (progEl) {
+      const total = Math.max(1, activeWorkout.transitionTotalSec || 60);
+      const ratio = 1 - (activeWorkout.transitionRemainingSec || 0) / total;
+      const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+      progEl.style.width = pct + '%';
+    }
+  }
+
+  function syncTransitionPauseUI() {
+    const btn = byId('btn-transition-pause');
+    const lbl = byId('transition-rest-label');
+    if (!activeWorkout) return;
+    const paused = Boolean(activeWorkout.isTransitionPaused);
+    if (btn) {
+      btn.textContent = paused ? '▶ Reanudar descanso' : '⏸ Pausar descanso';
+    }
+    if (lbl) {
+      lbl.textContent = paused
+        ? 'Descanso en pausa · Toca reanudar cuando quieras'
+        : 'Descanso automático · El siguiente empieza solo';
+    }
+  }
+
+  function toggleTransitionPause() {
+    if (!activeWorkout || !activeWorkout.inTransitionStage) return;
+    activeWorkout.isTransitionPaused = !activeWorkout.isTransitionPaused;
+    if (activeWorkout.isTransitionPaused) {
+      activeWorkout.transitionPauseStartedAtMs = Date.now();
+      if (global.TitanVoice) global.TitanVoice.pauseAll();
+    } else {
+      if (activeWorkout.transitionPauseStartedAtMs > 0) {
+        activeWorkout.transitionPausedAccumMs =
+          (activeWorkout.transitionPausedAccumMs || 0) +
+          (Date.now() - activeWorkout.transitionPauseStartedAtMs);
+        activeWorkout.transitionPauseStartedAtMs = 0;
+      }
+      if (global.TitanVoice) global.TitanVoice.resumeAll();
+    }
+    syncTransitionPauseUI();
+  }
+
+  function ensureTransitionIntervalRunning() {
+    stopTransitionInterval();
+    transitionTimerInterval = setInterval(function () {
+      if (!activeWorkout || !activeWorkout.inTransitionStage || activeWorkout.isTransitionPaused) {
+        return;
+      }
+      const wallElapsedSec = activeWorkout.transitionStartedAtMs
+        ? Math.max(
+            0,
+            Math.floor(
+              (Date.now() -
+                activeWorkout.transitionStartedAtMs -
+                (activeWorkout.transitionPausedAccumMs || 0)) /
+                1000
+            )
+          )
+        : 0;
+      const decRem = Math.max(0, (activeWorkout.transitionRemainingSec || 0) - 1);
+      const wallRem = Math.max(0, (activeWorkout.transitionTotalSec || 60) - wallElapsedSec);
+      activeWorkout.transitionRemainingSec = Math.min(decRem, wallRem);
+
+      updateTransitionTimerUI();
+
+      if (
+        activeWorkout.transitionRemainingSec <= 3 &&
+        activeWorkout.transitionRemainingSec >= 0 &&
+        global.TitanVoice
+      ) {
+        global.TitanVoice.playCountdownBeep(activeWorkout.transitionRemainingSec);
+      }
+
+      if (activeWorkout.transitionRemainingSec <= 0) {
+        stopTransitionInterval();
+        activeWorkout.inTransitionStage = false;
+        applyExerciseFeedbackAndAdvance(false);
+      }
+    }, 1000);
   }
 
   function renderTransitionNextPreview() {
@@ -2135,6 +2408,10 @@
 
   async function applyExerciseFeedbackAndAdvance(finishAfter) {
     if (!activeWorkout || !global.TitanStore || !progressState) return;
+    stopTransitionInterval();
+    activeWorkout.inTransitionStage = false;
+    activeWorkout.isTransitionPaused = false;
+
     const doneEx = activeWorkout.currentExercise;
     if (doneEx && !doneEx.isTreadmill) {
       const map = Object.assign({}, progressState.exerciseProgress || {});
@@ -2142,31 +2419,50 @@
         reps: doneEx.defaultReps || 10,
         sets: doneEx.defaultSets || 3,
         seconds: doneEx.defaultSeconds || 35,
+        phaseSecondsDelta: 0,
         streakSoft: 0
       };
 
       const fb = activeWorkout.selectedFeedback || 'bien';
-      if (fb === 'suave') {
-        const nextStreak = (prev.streakSoft || 0) + 1;
-        if (nextStreak >= 2) {
-          if (doneEx.isTimed) {
-            prev.seconds = Math.min(75, (prev.seconds || 35) + 5);
+      if (doneEx.phase1Prescription && doneEx.phase2Prescription) {
+        const curDelta = typeof prev.phaseSecondsDelta === 'number' ? prev.phaseSecondsDelta : 0;
+        if (fb === 'suave') {
+          const nextStreak = (prev.streakSoft || 0) + 1;
+          if (nextStreak >= 2) {
+            prev.phaseSecondsDelta = Math.min(2, curDelta + 1);
+            prev.streakSoft = 0;
           } else {
-            prev.reps = Math.min(18, (prev.reps || 10) + 1);
+            prev.streakSoft = nextStreak;
           }
+        } else if (fb === 'duro') {
           prev.streakSoft = 0;
+          prev.phaseSecondsDelta = Math.max(-2, curDelta - 1);
         } else {
-          prev.streakSoft = nextStreak;
-        }
-      } else if (fb === 'duro') {
-        prev.streakSoft = 0;
-        if (doneEx.isTimed) {
-          prev.seconds = Math.max(20, (prev.seconds || 35) - 5);
-        } else {
-          prev.reps = Math.max(6, (prev.reps || 10) - 1);
+          prev.streakSoft = 0;
         }
       } else {
-        prev.streakSoft = 0;
+        if (fb === 'suave') {
+          const nextStreak = (prev.streakSoft || 0) + 1;
+          if (nextStreak >= 2) {
+            if (doneEx.isTimed) {
+              prev.seconds = Math.min(75, (prev.seconds || 35) + 5);
+            } else {
+              prev.reps = Math.min(18, (prev.reps || 10) + 1);
+            }
+            prev.streakSoft = 0;
+          } else {
+            prev.streakSoft = nextStreak;
+          }
+        } else if (fb === 'duro') {
+          prev.streakSoft = 0;
+          if (doneEx.isTimed) {
+            prev.seconds = Math.max(20, (prev.seconds || 35) - 5);
+          } else {
+            prev.reps = Math.max(6, (prev.reps || 10) - 1);
+          }
+        } else {
+          prev.streakSoft = 0;
+        }
       }
 
       map[doneEx.id] = prev;
@@ -2219,6 +2515,7 @@
     historyList.unshift(savedHistory);
 
     let roomLeveledUpTo = 0;
+    let unlockedPhaseTwo = false;
     if (isRoomBreak) {
       const prevBreaksTotal = progressState ? progressState.roomBreaksTotal || 0 : 0;
       const nextBreaksTotal = prevBreaksTotal + 1;
@@ -2244,7 +2541,11 @@
       });
       selectedRoomCircuitOverride = null;
     } else {
-      const newTotal = (progressState ? progressState.completedTotal || 0 : 0) + 1;
+      const prevMainTotal = progressState ? progressState.completedTotal || 0 : 0;
+      const newTotal = prevMainTotal + 1;
+      if (prevMainTotal < 8 && newTotal >= 8) {
+        unlockedPhaseTwo = true;
+      }
       progressState = await global.TitanStore.saveProgressState({
         lastSessionIndex: activeWorkout.sessionIndex,
         completedTotal: newTotal,
@@ -2269,7 +2570,11 @@
     const vicTags = byId('victory-muscles-tags');
 
     if (vicTitle) {
-      vicTitle.textContent = isRoomBreak ? '¡Pausa en la pieza lista!' : '¡Lo lograste hoy!';
+      vicTitle.textContent = isRoomBreak
+        ? '¡Pausa en la pieza lista!'
+        : unlockedPhaseTwo
+        ? '¡Desbloqueaste la Fase 2!'
+        : '¡Lo lograste hoy!';
     }
     if (vicSub) {
       if (isRoomBreak) {
@@ -2280,6 +2585,10 @@
           : pointsEarned > 0
           ? 'Rompiste el rato sentado, activaste tus músculos y ya puedes seguir con toda la energía.'
           : '¡Gran constancia hoy! Ya habías sumado el tope diario de 45 pts en pausas, y esta suma para tu nivel.';
+      } else if (unlockedPhaseTwo) {
+        vicSub.textContent =
+          '¡Completaste tus primeras 8 sesiones! Tu cuerpo ya se adaptó y desde la próxima rutina subimos un escalón con total comodidad.';
+        showUndoToast('🌟 ¡Nuevo nivel! Pasaste a la Fase 2 de tu rutina', null);
       } else {
         vicSub.textContent =
           'Tu cuerpo te lo agradece. Sumaste salud, fuerza y bienestar a tu propio ritmo.';
@@ -2749,8 +3058,12 @@
     const exitWorkoutBtn = byId('btn-exit-workout');
     if (exitWorkoutBtn) {
       exitWorkoutBtn.addEventListener('click', function () {
-        if (activeWorkout && !activeWorkout.isPaused) {
-          togglePlayerPause();
+        if (activeWorkout) {
+          if (activeWorkout.inTransitionStage && !activeWorkout.isTransitionPaused) {
+            toggleTransitionPause();
+          } else if (!activeWorkout.inTransitionStage && !activeWorkout.isPaused) {
+            togglePlayerPause();
+          }
         }
         openSheet('dialog-exit-confirm');
       });
@@ -2760,8 +3073,12 @@
     if (cancelExitBtn) {
       cancelExitBtn.addEventListener('click', function () {
         closeSheet('dialog-exit-confirm');
-        if (activeWorkout && activeWorkout.isPaused) {
-          togglePlayerPause();
+        if (activeWorkout) {
+          if (activeWorkout.inTransitionStage && activeWorkout.isTransitionPaused) {
+            toggleTransitionPause();
+          } else if (!activeWorkout.inTransitionStage && activeWorkout.isPaused) {
+            togglePlayerPause();
+          }
         }
       });
     }
@@ -2837,7 +3154,15 @@
     const nextReadyBtn = byId('btn-next-exercise-ready');
     if (nextReadyBtn) {
       nextReadyBtn.addEventListener('click', function () {
+        stopTransitionInterval();
         applyExerciseFeedbackAndAdvance(false);
+      });
+    }
+
+    const transitionPauseBtn = byId('btn-transition-pause');
+    if (transitionPauseBtn) {
+      transitionPauseBtn.addEventListener('click', function () {
+        toggleTransitionPause();
       });
     }
 
@@ -3087,6 +3412,20 @@
     bootstrap: bootstrap,
     switchTab: switchTab,
     startWorkoutSession: startWorkoutSession,
-    calculateSetWorkSeconds: calculateSetWorkSeconds
+    startRoomBreakSession: startRoomBreakSession,
+    getEffectivePrescription: getEffectivePrescription,
+    calculateSetWorkSeconds: calculateSetWorkSeconds,
+    updateTreadmillSegmentState: updateTreadmillSegmentState,
+    getActiveWorkout: function () {
+      return activeWorkout;
+    },
+    setCompletedTotalForTest: async function (totalNum) {
+      if (!global.TitanStore) return null;
+      progressState = await global.TitanStore.saveProgressState({
+        completedTotal: Number(totalNum) || 0
+      });
+      renderRutinaView();
+      return progressState;
+    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

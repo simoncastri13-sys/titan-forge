@@ -10,7 +10,7 @@
     { id: 'pecho', label: 'Pecho' },
     { id: 'brazos_hombros', label: 'Hombros y Brazos' },
     { id: 'abdomen', label: 'Abdomen' },
-    { id: 'cardio', label: 'Caminadora' },
+    { id: 'cardio', label: 'Cardio y Cuerda' },
     { id: 'estiramiento', label: 'Estiramiento' }
   ];
 
@@ -52,9 +52,10 @@
       treadmillSegments: [
         { seconds: 60, level: 2, cue: 'Inicia en Nivel 2 con paso tranquilo y hombros sueltos.' },
         { seconds: 60, level: 3, cue: 'Sube a Nivel 3 acompañando con movimiento natural de brazos.' },
-        { seconds: 60, level: 4, cue: 'Mantén Nivel 4 respirando por la nariz con postura alta.' }
+        { seconds: 60, level: 4, cue: 'Mantén Nivel 4 respirando por la nariz con postura alta.' },
+        { seconds: 60, level: 2, cue: 'Nivel 2: baja las pulsaciones poco a poco antes de ir al piso.' }
       ],
-      defaultSeconds: 180,
+      defaultSeconds: 240,
       defaultSets: 1,
       defaultReps: 1,
       restSeconds: 25,
@@ -108,13 +109,18 @@
       mediaUrl: './assets/exercises/crunch-ab-perfect.jpeg',
       mediaType: 'image',
       unilateral: false,
-      setupBuffer: 4,
-      isTimed: false,
-      defaultSets: 3,
-      defaultReps: 12,
-      restSeconds: 40,
-      loadHint: 'Asistencia suave de resortes',
-      cues: 'Bota el aire al subir apretando el abdomen y regresa despacio sin dejarte caer.',
+      setupBuffer: 0,
+      isTimed: true,
+      isDirectFixedTimed: true,
+      isAbdomen: true,
+      phase1Prescription: { sets: 2, seconds: 24, restSeconds: 35 },
+      phase2Prescription: { sets: 3, seconds: 30, restSeconds: 35 },
+      defaultSeconds: 24,
+      defaultSets: 2,
+      defaultReps: 10,
+      restSeconds: 35,
+      loadHint: 'Unas 10 a 12 repeticiones tranquilas sin exprimirte al final',
+      cues: 'Bota el aire al subir con calma; el tiempo está medido justo para terminar sin forzar el estómago.',
       softAlternativeId: 'abd_plancha_colchoneta'
     },
     // 5. curl-femoral-maquina.jpg
@@ -223,13 +229,18 @@
       mediaUrl: './assets/exercises/elevacion-rodillas-torre.jpg',
       mediaType: 'image',
       unilateral: false,
-      setupBuffer: 6,
-      isTimed: false,
-      defaultSets: 3,
-      defaultReps: 10,
-      restSeconds: 50,
-      loadHint: 'Peso propio con espalda bien apoyada',
-      cues: 'Apoya firme los antebrazos y la espalda. Eleva las rodillas hacia el pecho sin balancearte.',
+      setupBuffer: 0,
+      isTimed: true,
+      isDirectFixedTimed: true,
+      isAbdomen: true,
+      phase1Prescription: { sets: 2, seconds: 24, restSeconds: 40 },
+      phase2Prescription: { sets: 3, seconds: 30, restSeconds: 40 },
+      defaultSeconds: 24,
+      defaultSets: 2,
+      defaultReps: 8,
+      restSeconds: 40,
+      loadHint: 'Peso propio con espalda apoyada y respiración fluida',
+      cues: 'Apoya firme espalda y antebrazos; eleva las rodillas unas 8 a 10 veces sin apurarte hasta el aviso.',
       softAlternativeId: 'abd_encogimiento_asistido'
     },
     // 11. elevaciones-laterales.mp4
@@ -692,14 +703,18 @@
       mediaUrl: './assets/exercises/plancha-abdomen-mat.jpeg',
       mediaType: 'image',
       unilateral: false,
-      setupBuffer: 4,
+      setupBuffer: 0,
       isTimed: true,
-      defaultSeconds: 30,
-      defaultSets: 3,
+      isDirectFixedTimed: true,
+      isAbdomen: true,
+      phase1Prescription: { sets: 2, seconds: 23, restSeconds: 35 },
+      phase2Prescription: { sets: 3, seconds: 30, restSeconds: 35 },
+      defaultSeconds: 23,
+      defaultSets: 2,
       defaultReps: 1,
-      restSeconds: 40,
+      restSeconds: 35,
       loadHint: 'Puedes apoyar rodillas si deseas hacerlo más suave',
-      cues: 'Apoya antebrazos, mantén cuerpo alineado apretando abdomen y glúteos sin contener la respiración.',
+      cues: 'Apoya antebrazos, mantén el cuerpo alineado y respira constante sin apretar el estómago en exceso.',
       softAlternativeId: 'abd_encogimiento_asistido'
     },
     // 35. postura-nino.jpg
@@ -1101,6 +1116,31 @@
       loadHint: 'Ritmo controlado manteniendo la cadera estable',
       cues: 'En posición de plancha alta con manos firmes, lleva una rodilla al pecho y alterna sin subir demasiado la cadera.',
       softAlternativeId: 'abd_plancha_colchoneta'
+    },
+    // 56. cuerda-saltar.jpg (Cuerda para saltar: Calentamiento y Cardio)
+    {
+      id: 'cardio_cuerda_saltar',
+      name: 'Saltos suaves con cuerda',
+      category: 'cardio',
+      muscle: 'Entrada en calor, corazón y agilidad',
+      equipment: 'Cuerda para saltar con mangos de espuma',
+      media: './assets/exercises/cuerda-saltar.jpg',
+      mediaUrl: './assets/exercises/cuerda-saltar.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 0,
+      isTimed: true,
+      isDirectFixedTimed: true,
+      isJumpRope: true,
+      phase1Prescription: { sets: 1, seconds: 48, restSeconds: 25 },
+      phase2Prescription: { sets: 2, seconds: 52, restSeconds: 25 },
+      defaultSets: 1,
+      defaultSeconds: 48,
+      defaultReps: 100,
+      restSeconds: 25,
+      loadHint: 'Unos 100 saltos suaves (~45 a 50 s) aterrizando en la punta de los pies',
+      cues: 'Codos cerca de las costillas, gira la cuerda con las muñecas y haz rebotes bajitos buscando unos 100 saltos fluidos.',
+      softAlternativeId: 'cal_marcha_rodillas'
     }
   ];
 
@@ -1118,6 +1158,8 @@
       title: 'Cuerpo Completo: Empuje, Piernas y Postura',
       durationLabel: '45 a 55 min • Manos libres',
       muscles: ['Piernas', 'Pecho', 'Espalda', 'Hombros', 'Abdomen'],
+      warmup: ['cardio_cuerda_saltar', 'cal_sentadilla_aire', 'mov_cuello_alineado', 'mov_angeles_pared'],
+      warmupSoft: ['cal_marcha_rodillas', 'cal_sentadilla_aire', 'mov_cuello_alineado', 'mov_angeles_pared'],
       mobility: ['mov_cuello_alineado', 'mov_angeles_pared', 'mov_gato_vaca'],
       strengthVariants: [
         ['pie_sentadilla_copa', 'pec_empuje_sentado', 'esp_jalon_abierto', 'hom_empuje_vertical', 'abd_encogimiento_asistido'],
@@ -1149,6 +1191,8 @@
       title: 'Cuerpo Completo: Espalda, Cadera y Brazos',
       durationLabel: '45 a 55 min • Manos libres',
       muscles: ['Cadera y Glúteos', 'Espalda', 'Brazos', 'Postura'],
+      warmup: ['cardio_cuerda_saltar', 'cal_sentadilla_aire', 'mov_gato_vaca', 'mov_cuello_alineado'],
+      warmupSoft: ['cal_marcha_rodillas', 'cal_sentadilla_aire', 'mov_gato_vaca', 'mov_cuello_alineado'],
       mobility: ['mov_gato_vaca', 'mov_cuello_alineado', 'mov_angeles_pared'],
       strengthVariants: [
         ['pie_bisagra_cadera', 'esp_remo_sentado', 'pec_mariposa_sentado', 'hom_jalon_rostro', 'bra_flexion_martillo', 'abd_plancha_colchoneta'],
@@ -1181,6 +1225,8 @@
       title: 'Cuerpo Completo: Vitalidad, Fuerza y Equilibrio',
       durationLabel: '45 a 55 min • Manos libres',
       muscles: ['Glúteos y Piernas', 'Espalda', 'Pecho', 'Hombros', 'Centro'],
+      warmup: ['cardio_cuerda_saltar', 'cal_sentadilla_aire', 'mov_angeles_pared', 'mov_gato_vaca'],
+      warmupSoft: ['cal_marcha_rodillas', 'cal_sentadilla_aire', 'mov_angeles_pared', 'mov_gato_vaca'],
       mobility: ['mov_angeles_pared', 'mov_gato_vaca', 'mov_cuello_alineado'],
       strengthVariants: [
         ['pie_sentadilla_unilateral', 'pie_puente_gluteo', 'esp_pullover_polea', 'pec_empuje_suelo', 'bra_extension_polea', 'abd_rodillas_estacion'],
@@ -1354,10 +1400,15 @@
     cara_productos: { label: 'Apliqué mis productos de cuidado facial', points: 5 }
   };
 
+  function resolveTrainingPhase(completedTotal) {
+    return (Number(completedTotal) || 0) >= 8 ? 2 : 1;
+  }
+
   function buildWorkoutPlan(options) {
     const opts = options || {};
     const lastIndex = typeof opts.lastSessionIndex === 'number' ? opts.lastSessionIndex : -1;
     const completedTotal = Number(opts.completedTotal) || 0;
+    const trainingPhase = resolveTrainingPhase(completedTotal);
     const focus = opts.focus || 'activo';
     const mode = opts.mode || 'completa'; // 'completa' | 'corta' | 'micro5m'
     const activeWildcard = opts.activeWildcard || null;
@@ -1366,6 +1417,7 @@
       return {
         sessionIndex: (lastIndex + 1 + WORKOUT_QUEUE.length) % WORKOUT_QUEUE.length,
         mode: 'micro5m',
+        trainingPhase: trainingPhase,
         badge: MICRO_COMEBACK_SESSION.badge,
         title: MICRO_COMEBACK_SESSION.title,
         durationLabel: MICRO_COMEBACK_SESSION.durationLabel,
@@ -1383,6 +1435,12 @@
     const template = WORKOUT_QUEUE[nextIndex] || WORKOUT_QUEUE[0];
     const variantCycle = Math.floor(completedTotal / 16) % template.strengthVariants.length;
     const useSoft = focus === 'suave' || activeWildcard === 'wc_modo_suave';
+    const warmupFull = (useSoft ? template.warmupSoft : template.warmup) || template.mobility;
+    const warmupShort = [
+      useSoft ? 'cal_marcha_rodillas' : 'cardio_cuerda_saltar',
+      'cal_sentadilla_aire',
+      template.mobility[0]
+    ];
 
     if (mode === 'corta') {
       const strengthPick = useSoft
@@ -1391,12 +1449,13 @@
       return {
         sessionIndex: nextIndex,
         mode: 'corta',
+        trainingPhase: trainingPhase,
         badge: 'Versión de 20 minutos • ' + template.badge,
         title: template.title,
         durationLabel: '20 min • Directo y efectivo',
         muscles: template.muscles.slice(),
         blocks: [
-          { label: 'Movilidad rápida', exerciseIds: template.mobility.slice(0, 2) },
+          { label: 'Calentamiento activo rápido', exerciseIds: warmupShort },
           { label: 'Fuerza esencial', exerciseIds: strengthPick },
           { label: 'Caminadora activa', exerciseIds: template.cardioShort.slice() },
           { label: 'Estiramiento y alivio', exerciseIds: template.cooldownShort.slice() }
@@ -1407,16 +1466,18 @@
     const mainStrength = useSoft
       ? template.strengthSoft.slice()
       : template.strengthVariants[variantCycle].slice();
+    const phaseSuffix = trainingPhase === 2 ? ' • Fase 2 Activa' : '';
 
     return {
       sessionIndex: nextIndex,
       mode: 'completa',
-      badge: template.badge + (variantCycle === 1 ? ' • Ciclo renovado' : ''),
+      trainingPhase: trainingPhase,
+      badge: template.badge + phaseSuffix + (variantCycle === 1 ? ' • Ciclo renovado' : ''),
       title: template.title,
       durationLabel: template.durationLabel,
       muscles: template.muscles.slice(),
       blocks: [
-        { label: 'Movilidad inicial (5 min)', exerciseIds: template.mobility.slice() },
+        { label: 'Calentamiento activo (4 min)', exerciseIds: warmupFull.slice() },
         { label: 'Fuerza de cuerpo completo', exerciseIds: mainStrength },
         { label: 'Caminadora BH Fitness', exerciseIds: useSoft ? template.cardioShort.slice() : template.cardio.slice() },
         { label: 'Estiramiento y descompresión', exerciseIds: template.cooldown.slice() }
@@ -1577,6 +1638,7 @@
     WILDCARDS_CATALOG: WILDCARDS_CATALOG,
     REWARDS_CATALOG: REWARDS_CATALOG,
     HABITS_META: HABITS_META,
+    resolveTrainingPhase: resolveTrainingPhase,
     buildWorkoutPlan: buildWorkoutPlan,
     getExerciseById: function (id) {
       return EXERCISES_BY_ID[id] || null;
