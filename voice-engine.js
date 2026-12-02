@@ -13,6 +13,7 @@
   let speechQueue = [];
   let activeUtterance = null;
   let utterWatchdogTimer = null;
+  let speakDelayTimer = null;
   let isPausedState = false;
   let wakeLockSentinel = null;
   let shouldMaintainWakeLock = false;
@@ -303,6 +304,7 @@
     }
     const opts = options || {};
     const interrupt = opts.interrupt !== false;
+    const delayMs = Number(opts.delayMs) || 0;
 
     if (interrupt) {
       cancelSpeech();
@@ -313,11 +315,22 @@
     chunks.forEach(function (c) {
       speechQueue.push(c);
     });
-    pumpSpeechQueue();
+    if (delayMs > 0) {
+      speakDelayTimer = setTimeout(function () {
+        speakDelayTimer = null;
+        pumpSpeechQueue();
+      }, delayMs);
+    } else {
+      pumpSpeechQueue();
+    }
   }
 
   function cancelSpeech() {
     clearUtterWatchdog();
+    if (speakDelayTimer) {
+      clearTimeout(speakDelayTimer);
+      speakDelayTimer = null;
+    }
     speechQueue = [];
     activeUtterance = null;
     try {
