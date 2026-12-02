@@ -365,7 +365,7 @@
 
   async function getAlayaPlan(fallbackPlan) {
     const stored = await get('alaya', 'plan_actual');
-    if (!stored) {
+    if (!stored || (stored.desayuno && stored.desayuno.indexOf('2 huevos preparados al gusto') === 0)) {
       return Object.assign({ id: 'plan_actual' }, fallbackPlan || {});
     }
     return Object.assign({}, fallbackPlan || {}, stored, { id: 'plan_actual' });

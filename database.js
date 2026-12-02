@@ -1095,13 +1095,13 @@
 
   const ALAYA_DEFAULT_PLAN = {
     desayuno:
-      '2 huevos preparados al gusto + 1 arepa de maíz mediana o media taza de avena en hojuelas + 1 porción de fruta entera picada (papaya, fresas o mandarina) + bebida caliente sin azúcar.',
+      '1 Grasa · 4 Proteína suplementaria · 1 Carbohidrato · 1 Fruta · 1 Semilla',
     almuerzo:
-      '1 porción de proteína magra del tamaño de tu palma (pechuga de pollo, pescado o lomo) + medio plato de ensalada fresca variada con 1 cucharada de aceite de oliva o un cuarto de aguacate + media taza de arroz, papa cocida o lentejas.',
+      '1 Grasa · 1 Carbohidrato · 100 g de Verduras · 1 Semilla · 2 Carnes · 3 Nueces',
     cena:
-      '1 porción ligera de proteína (tortilla de claras y 1 huevo, atún en agua o pollo desmechado) + 1 taza generosa de verduras salteadas o crema natural de verduras + infusión tibia.',
+      '1 Grasa · 2 Proteína suplementaria · 1 Carbohidrato · 1 Carne',
     note:
-      'Guía práctica inspirada en Alaya Nutrición: prioriza agua pura durante el día, mastica sin pantallas y usa tus manos y tazas de casa sin pesar comida.'
+      'Plan por porciones de Alaya Nutrición. Las nueces y semillas pueden pasarse como snack de media tarde. Hidratación: 2 a 2.5 L de agua al día y bebidas sin azúcar.'
   };
 
   const ALAYA_GROUPS = [
