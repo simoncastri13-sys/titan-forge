@@ -40,6 +40,7 @@
   let selectedBankCategory = 'todos';
   let bankSearchQuery = '';
   let pendingBankMediaFile = null;
+  let selectedRoomCircuitOverride = null;
 
   let undoActionFn = null;
   let undoTimeoutId = null;
@@ -125,20 +126,38 @@
       imgEl.hidden = true;
       imgEl.removeAttribute('src');
       videoEl.hidden = false;
-      if (videoEl.getAttribute('src') !== mediaInfo.url) {
-        videoEl.src = mediaInfo.url;
-      }
+      videoEl.defaultMuted = true;
       videoEl.muted = true;
       videoEl.playsInline = true;
-      const playPromise = videoEl.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(function () {});
+      videoEl.loop = true;
+      videoEl.autoplay = true;
+      videoEl.setAttribute('muted', '');
+      videoEl.setAttribute('playsinline', '');
+      videoEl.setAttribute('webkit-playsinline', '');
+      videoEl.setAttribute('loop', '');
+      videoEl.setAttribute('autoplay', '');
+      const targetSrc = mediaInfo.url.indexOf('blob:') === 0
+        ? mediaInfo.url
+        : mediaInfo.url.split('#')[0] + '#t=0.05';
+      if (videoEl.getAttribute('src') !== targetSrc) {
+        videoEl.src = targetSrc;
+        videoEl.load();
       }
+      const tryPlay = function () {
+        const p = videoEl.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {});
+        }
+      };
+      videoEl.onloadeddata = tryPlay;
+      tryPlay();
     } else {
       try {
         videoEl.pause();
       } catch (_) {}
+      videoEl.onloadeddata = null;
       videoEl.removeAttribute('src');
+      videoEl.load();
       videoEl.hidden = true;
       imgEl.hidden = false;
       imgEl.alt = altText || '';
@@ -364,6 +383,14 @@
       });
     }
 
+    const roomLvlGroup = byId('settings-room-level-group');
+    if (roomLvlGroup) {
+      const curLvl = String(settings.roomBreakLevel || 'auto');
+      roomLvlGroup.querySelectorAll('.settings-room-level-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-room-level') === curLvl);
+      });
+    }
+
     const voiceChk = byId('toggle-voice-guide');
     if (voiceChk) {
       voiceChk.checked = Boolean(settings.voiceGuide);
@@ -459,11 +486,23 @@
   function getWeekTrainedDatesSet() {
     const trained = new Set();
     historyList.forEach(function (item) {
-      if (item && item.date) {
+      if (item && item.date && item.mode !== 'pieza') {
         trained.add(item.date);
       }
     });
     return trained;
+  }
+
+  function hasMainWorkoutOnDate(dateIso) {
+    return historyList.some(function (item) {
+      return item && item.date === dateIso && item.mode !== 'pieza' && item.mode !== 'micro5m';
+    });
+  }
+
+  function countRoomBreaksOnDate(dateIso) {
+    return historyList.filter(function (item) {
+      return item && item.date === dateIso && item.mode === 'pieza';
+    }).length;
   }
 
   function daysSinceLastWorkout() {
@@ -579,6 +618,93 @@
         wildcardEl.hidden = true;
       }
     }
+
+    renderRoomBreakCard();
+  }
+
+  function renderRoomBreakCard() {
+    if (!global.TitanData || !global.TitanData.buildRoomBreakPlan || !progressState || !settings) {
+      return;
+    }
+
+    const todayIso = toLocalDateIso(new Date());
+    const trainedMainToday = hasMainWorkoutOnDate(todayIso);
+    const breaksToday = countRoomBreaksOnDate(todayIso);
+
+    const roomPlan = global.TitanData.buildRoomBreakPlan({
+      roomBreaksTotal: progressState.roomBreaksTotal || 0,
+      roomBreakLevel: settings.roomBreakLevel || 'auto',
+      durationMode: settings.roomBreakDuration || 'corta',
+      circuitIndex: selectedRoomCircuitOverride,
+      trainedMainToday: trainedMainToday,
+      lastRoomBreakIndex: progressState.lastRoomBreakIndex
+    });
+
+    const badgeEl = byId('room-break-badge');
+    const todayPillEl = byId('room-break-today-pill');
+    const titleEl = byId('room-break-title');
+    const hintEl = byId('room-break-hint');
+    const circuitsEl = byId('room-break-circuits');
+    const durGroupEl = byId('room-break-duration-group');
+    const previewLineEl = byId('room-break-preview-line');
+    const startBtnEl = byId('btn-start-room-break');
+
+    if (badgeEl) {
+      badgeEl.textContent = roomPlan.badge;
+    }
+    if (todayPillEl) {
+      if (breaksToday > 0) {
+        todayPillEl.hidden = false;
+        todayPillEl.textContent =
+          breaksToday === 1 ? 'Hoy: 1 hecha' : 'Hoy: ' + breaksToday + ' hechas';
+      } else {
+        todayPillEl.hidden = true;
+      }
+    }
+    if (titleEl) {
+      titleEl.textContent = roomPlan.title;
+    }
+    if (hintEl) {
+      hintEl.textContent = trainedMainToday
+        ? 'Hoy ya entrenaste: te sugerimos postura y activación suave para no sobrecargar.'
+        : 'Solo tu cuerpo, cero máquinas. Ideal entre partidas de Play sin quedar adolorido.';
+    }
+
+    if (circuitsEl) {
+      circuitsEl.querySelectorAll('.room-circuit-btn').forEach(function (btn) {
+        const idx = Number(btn.getAttribute('data-circuit-index'));
+        btn.classList.toggle('active', idx === roomPlan.circuitIndex);
+      });
+    }
+
+    if (durGroupEl) {
+      durGroupEl.querySelectorAll('.room-dur-btn').forEach(function (btn) {
+        btn.classList.toggle(
+          'active',
+          btn.getAttribute('data-room-dur') === roomPlan.durationMode
+        );
+      });
+    }
+
+    if (previewLineEl) {
+      const ptsLabel =
+        breaksToday < 3 ? '+15 puntos' : 'Tope diario de puntos alcanzado (sigue sumando nivel)';
+      previewLineEl.textContent =
+        roomPlan.rounds +
+        ' vueltas (' +
+        roomPlan.estimatedMinutes +
+        ' min) · ' +
+        roomPlan.workSec +
+        ' s activo / ' +
+        roomPlan.restSec +
+        ' s aire · ' +
+        ptsLabel;
+    }
+
+    if (startBtnEl) {
+      startBtnEl.textContent =
+        '🎮 Hacer pausa en la pieza (' + roomPlan.estimatedMinutes + ' min)';
+    }
   }
 
   // ==========================================================
@@ -600,6 +726,7 @@
 
     const sessionsByDate = {};
     let monthSessionsCount = 0;
+    let monthRoomBreaksCount = 0;
     historyList.forEach(function (entry) {
       if (!entry || !entry.date) return;
       if (!sessionsByDate[entry.date]) {
@@ -608,18 +735,36 @@
       sessionsByDate[entry.date].push(entry);
       const d = parseIsoLocal(entry.date);
       if (d.getFullYear() === year && d.getMonth() === month) {
-        monthSessionsCount += 1;
+        if (entry.mode === 'pieza') {
+          monthRoomBreaksCount += 1;
+        } else {
+          monthSessionsCount += 1;
+        }
       }
     });
 
     if (summaryEl) {
-      if (monthSessionsCount === 0) {
+      if (monthSessionsCount === 0 && monthRoomBreaksCount === 0) {
         summaryEl.textContent = 'Cada día es una buena oportunidad para moverte.';
-      } else if (monthSessionsCount === 1) {
-        summaryEl.textContent = 'Llevas 1 entrenamiento este mes. ¡Buen comienzo!';
-      } else {
+      } else if (monthSessionsCount === 0 && monthRoomBreaksCount > 0) {
         summaryEl.textContent =
-          'Llevas ' + monthSessionsCount + ' entrenamientos este mes. ¡Excelente constancia!';
+          'Llevas ' +
+          monthRoomBreaksCount +
+          (monthRoomBreaksCount === 1 ? ' pausa activa este mes.' : ' pausas activas este mes.') +
+          ' ¡Cada bloque suma!';
+      } else {
+        const extraBreaks =
+          monthRoomBreaksCount > 0
+            ? ' y ' +
+              monthRoomBreaksCount +
+              (monthRoomBreaksCount === 1 ? ' pausa en pieza' : ' pausas en pieza')
+            : '';
+        summaryEl.textContent =
+          'Llevas ' +
+          monthSessionsCount +
+          (monthSessionsCount === 1 ? ' entrenamiento' : ' entrenamientos') +
+          extraBreaks +
+          ' este mes. ¡Excelente constancia!';
       }
     }
 
@@ -661,7 +806,7 @@
       }
       if (daySessions.length > 0) {
         const isMicroOnly = daySessions.every(function (s) {
-          return s.mode === 'micro5m';
+          return s.mode === 'micro5m' || s.mode === 'pieza';
         });
         btn.classList.add(isMicroOnly ? 'partial' : 'done');
       } else if (hasHabits) {
@@ -715,21 +860,68 @@
     }
 
     if (sessions.length > 0) {
-      const latest = sessions[0];
-      metaEl.textContent =
-        latest.title +
-        ' · ' +
-        latest.durationMinutes +
-        ' min · +' +
-        latest.pointsEarned +
-        ' puntos';
-
-      (latest.muscles || []).forEach(function (m) {
-        const span = document.createElement('span');
-        span.className = 'tag badge-green';
-        span.textContent = m;
-        tagsEl.appendChild(span);
+      const mainSessions = sessions.filter(function (s) {
+        return s.mode !== 'pieza';
       });
+      const roomSessions = sessions.filter(function (s) {
+        return s.mode === 'pieza';
+      });
+
+      if (mainSessions.length > 0) {
+        const latest = mainSessions[0];
+        let summaryLine =
+          latest.title +
+          ' · ' +
+          latest.durationMinutes +
+          ' min · +' +
+          latest.pointsEarned +
+          ' puntos';
+
+        if (roomSessions.length > 0) {
+          const roomMins = roomSessions.reduce(function (acc, r) {
+            return acc + (Number(r.durationMinutes) || 0);
+          }, 0);
+          summaryLine +=
+            ' · 🎮 +' +
+            roomSessions.length +
+            (roomSessions.length === 1 ? ' pausa en pieza (' : ' pausas en pieza (') +
+            roomMins +
+            ' min)';
+        }
+        metaEl.textContent = summaryLine;
+
+        (latest.muscles || []).slice(0, 3).forEach(function (m) {
+          const span = document.createElement('span');
+          span.className = 'tag badge-green';
+          span.textContent = m;
+          tagsEl.appendChild(span);
+        });
+      } else {
+        const roomMins = roomSessions.reduce(function (acc, r) {
+          return acc + (Number(r.durationMinutes) || 0);
+        }, 0);
+        const roomPts = roomSessions.reduce(function (acc, r) {
+          return acc + (Number(r.pointsEarned) || 0);
+        }, 0);
+        metaEl.textContent =
+          '🎮 ' +
+          roomSessions.length +
+          (roomSessions.length === 1
+            ? ' pausa activa en la pieza'
+            : ' pausas activas en la pieza') +
+          ' · ' +
+          roomMins +
+          ' min · +' +
+          roomPts +
+          ' puntos';
+
+        (roomSessions[0].muscles || []).slice(0, 3).forEach(function (m) {
+          const span = document.createElement('span');
+          span.className = 'tag badge-green';
+          span.textContent = m;
+          tagsEl.appendChild(span);
+        });
+      }
     } else {
       metaEl.textContent = 'Hábitos personales registrados en este día.';
     }
@@ -893,7 +1085,19 @@
       new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMonday)
     );
     return historyList.filter(function (item) {
-      return item && item.date && item.date >= mondayIso;
+      return item && item.date && item.date >= mondayIso && item.mode !== 'pieza';
+    }).length;
+  }
+
+  function countRoomBreaksThisWeek() {
+    const today = new Date();
+    const todayDow = today.getDay();
+    const diffToMonday = todayDow === 0 ? -6 : 1 - todayDow;
+    const mondayIso = toLocalDateIso(
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() + diffToMonday)
+    );
+    return historyList.filter(function (item) {
+      return item && item.date && item.date >= mondayIso && item.mode === 'pieza';
     }).length;
   }
 
@@ -909,15 +1113,24 @@
 
     const pts = wallet ? wallet.points : 0;
     const weekCount = countSessionsThisWeek();
+    const weekBreaks = countRoomBreaksThisWeek();
     const totalCount = progressState ? progressState.completedTotal || 0 : 0;
+    const totalBreaks = progressState ? progressState.roomBreaksTotal || 0 : 0;
 
     if (balanceEl) balanceEl.textContent = String(pts);
     if (weeklyEl) {
+      const baseWeek = weekCount === 1 ? '1 entreno' : weekCount + ' entrenos';
       weeklyEl.textContent =
-        weekCount === 1 ? '1 entrenamiento' : weekCount + ' entrenamientos';
+        weekBreaks > 0
+          ? baseWeek + ' · ' + weekBreaks + (weekBreaks === 1 ? ' pausa' : ' pausas')
+          : weekCount === 1
+          ? '1 entrenamiento'
+          : weekCount + ' entrenamientos';
     }
     if (totalEl) {
-      totalEl.textContent = totalCount === 1 ? '1 sesión' : totalCount + ' sesiones';
+      const baseTot = totalCount === 1 ? '1 sesión' : totalCount + ' sesiones';
+      totalEl.textContent =
+        totalBreaks > 0 ? baseTot + ' · ' + totalBreaks + ' pausas' : baseTot;
     }
 
     if (wildcardsGrid) {
@@ -1103,9 +1316,12 @@
       const media = resolveMediaUrlForBucket(ex, 'bankList');
       const card = document.createElement('article');
 
+      const videoSrc = media.type === 'video' && media.url
+        ? (media.url.indexOf('blob:') === 0 ? media.url : media.url.split('#')[0] + '#t=0.05')
+        : media.url;
       const mediaHtml =
         media.type === 'video'
-          ? '<video src="' + media.url + '" muted loop playsinline preload="metadata"></video>'
+          ? '<video src="' + videoSrc + '" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>'
           : '<img src="' + media.url + '" alt="' + ex.name.replace(/"/g, '') + '" loading="lazy">';
 
       card.innerHTML =
@@ -1235,7 +1451,39 @@
   // ==========================================================
   // REPRODUCTOR MANOS LIBRES (FLUJO 100% AUTOMÁTICO ENTRE SERIES)
   // ==========================================================
-  function buildExerciseTimelineSteps(ex, mode, activeWildcard) {
+  function buildExerciseTimelineSteps(ex, mode, activeWildcard, nextExerciseName) {
+    if (mode === 'pieza') {
+      const workSec =
+        activeWorkout && activeWorkout.roomWorkSec ? activeWorkout.roomWorkSec : 28;
+      const restSec =
+        activeWorkout && activeWorkout.roomRestSec ? activeWorkout.roomRestSec : 15;
+      const roomSteps = [
+        {
+          kind: 'work',
+          pill: 'Calistenia · ' + workSec + ' s',
+          cue: ex.cues || '',
+          voiceIntro: ex.name + '. ' + (ex.cues || ''),
+          durationSec: workSec,
+          isTreadmill: false
+        }
+      ];
+      if (nextExerciseName) {
+        roomSteps.push({
+          kind: 'rest',
+          pill: 'Toma aire · Sigue: ' + nextExerciseName,
+          cue: 'Respira suave (' + restSec + ' s). El siguiente movimiento arranca solo.',
+          voiceIntro:
+            'Descansa ' + restSec + ' segundos. Prepárate para ' + nextExerciseName + '.',
+          durationSec: restSec,
+          isTreadmill: false
+        });
+      }
+      return {
+        prescription: { sets: 1, reps: 0, seconds: workSec, restSeconds: restSec, loadHint: '' },
+        steps: roomSteps
+      };
+    }
+
     const presc = getEffectivePrescription(ex, mode, activeWildcard);
     const steps = [];
 
@@ -1403,6 +1651,74 @@
     loadPlayerExercise(0);
   }
 
+  function startRoomBreakSession() {
+    if (!global.TitanData || !global.TitanData.buildRoomBreakPlan || !progressState || !settings) {
+      return;
+    }
+
+    if (global.TitanVoice) {
+      global.TitanVoice.unlockAll();
+      global.TitanVoice.requestWakeLock();
+    }
+
+    const todayIso = toLocalDateIso(new Date());
+    const trainedMainToday = hasMainWorkoutOnDate(todayIso);
+
+    const plan = global.TitanData.buildRoomBreakPlan({
+      roomBreaksTotal: progressState.roomBreaksTotal || 0,
+      roomBreakLevel: settings.roomBreakLevel || 'auto',
+      durationMode: settings.roomBreakDuration || 'corta',
+      circuitIndex: selectedRoomCircuitOverride,
+      trainedMainToday: trainedMainToday,
+      lastRoomBreakIndex: progressState.lastRoomBreakIndex
+    });
+
+    const queueItems = [];
+    plan.blocks.forEach(function (blk) {
+      blk.exerciseIds.forEach(function (exId) {
+        const ex = resolveExercise(exId);
+        if (ex) {
+          queueItems.push({
+            blockLabel: blk.label,
+            exerciseId: ex.id
+          });
+        }
+      });
+    });
+
+    if (!queueItems.length) return;
+
+    activeWorkout = {
+      sessionIndex: progressState.lastSessionIndex,
+      circuitIndex: plan.circuitIndex,
+      roomLevel: plan.level,
+      roomWorkSec: plan.workSec,
+      roomRestSec: plan.restSec,
+      mode: 'pieza',
+      title: plan.title,
+      muscles: plan.muscles.slice(),
+      queue: queueItems,
+      currentExerciseIdx: 0,
+      currentSteps: [],
+      currentStepIdx: 0,
+      stepTotalSec: plan.workSec,
+      stepRemainingSec: plan.workSec,
+      isPaused: false,
+      selectedFeedback: 'bien',
+      startedAtMs: Date.now(),
+      completedExercisesCount: 0,
+      announcedSegmentAlertKey: ''
+    };
+
+    document.body.setAttribute('data-session-active', 'true');
+    const playerEl = byId('workout-player');
+    if (playerEl) {
+      playerEl.hidden = false;
+    }
+
+    loadPlayerExercise(0);
+  }
+
   function showPlayerStage(stageName) {
     const activeStage = byId('player-active-stage');
     const transitionStage = byId('player-transition-stage');
@@ -1444,10 +1760,14 @@
       return;
     }
 
+    const nextItemInQueue = activeWorkout.queue[queueIndex + 1] || null;
+    const nextExObj = nextItemInQueue ? resolveExercise(nextItemInQueue.exerciseId) : null;
+
     const built = buildExerciseTimelineSteps(
       ex,
       activeWorkout.mode,
-      progressState ? progressState.activeWildcard : null
+      progressState ? progressState.activeWildcard : null,
+      nextExObj ? nextExObj.name : ''
     );
 
     activeWorkout.currentExerciseIdx = queueIndex;
@@ -1712,7 +2032,16 @@
 
     const nextQueueIdx = activeWorkout.currentExerciseIdx + 1;
     if (nextQueueIdx >= activeWorkout.queue.length) {
-      applyExerciseFeedbackAndAdvance(true);
+      if (activeWorkout.mode === 'pieza') {
+        completeWorkoutToVictory();
+      } else {
+        applyExerciseFeedbackAndAdvance(true);
+      }
+      return;
+    }
+
+    if (activeWorkout.mode === 'pieza') {
+      loadPlayerExercise(nextQueueIdx);
       return;
     }
 
@@ -1863,10 +2192,20 @@
       1,
       Math.round((Date.now() - activeWorkout.startedAtMs) / 60000)
     );
-    const pointsEarned =
-      activeWorkout.mode === 'micro5m' ? 15 : activeWorkout.mode === 'corta' ? 25 : 35;
-
     const todayIso = toLocalDateIso(new Date());
+    const isRoomBreak = activeWorkout.mode === 'pieza';
+    const breaksBeforeToday = isRoomBreak ? countRoomBreaksOnDate(todayIso) : 0;
+
+    const pointsEarned = isRoomBreak
+      ? breaksBeforeToday < 3
+        ? 15
+        : 0
+      : activeWorkout.mode === 'micro5m'
+      ? 15
+      : activeWorkout.mode === 'corta'
+      ? 25
+      : 35;
+
     const savedHistory = await global.TitanStore.addHistoryEntry({
       date: todayIso,
       sessionIndex: activeWorkout.sessionIndex,
@@ -1879,17 +2218,46 @@
     });
     historyList.unshift(savedHistory);
 
-    const newTotal = (progressState ? progressState.completedTotal || 0 : 0) + 1;
-    progressState = await global.TitanStore.saveProgressState({
-      lastSessionIndex: activeWorkout.sessionIndex,
-      completedTotal: newTotal,
-      lastWorkoutDate: todayIso,
-      activeWildcard: null
-    });
+    let roomLeveledUpTo = 0;
+    if (isRoomBreak) {
+      const prevBreaksTotal = progressState ? progressState.roomBreaksTotal || 0 : 0;
+      const nextBreaksTotal = prevBreaksTotal + 1;
+      if (
+        (!settings || settings.roomBreakLevel === 'auto' || !settings.roomBreakLevel) &&
+        global.TitanData &&
+        global.TitanData.resolveRoomBreakLevel
+      ) {
+        const prevLvl = global.TitanData.resolveRoomBreakLevel(prevBreaksTotal, 'auto');
+        const nextLvl = global.TitanData.resolveRoomBreakLevel(nextBreaksTotal, 'auto');
+        if (nextLvl > prevLvl) {
+          roomLeveledUpTo = nextLvl;
+        }
+      }
+      progressState = await global.TitanStore.saveProgressState({
+        lastRoomBreakIndex:
+          typeof activeWorkout.circuitIndex === 'number'
+            ? activeWorkout.circuitIndex
+            : progressState.lastRoomBreakIndex,
+        roomBreaksTotal: nextBreaksTotal,
+        roomBreaksTodayDate: todayIso,
+        roomBreaksTodayCount: breaksBeforeToday + 1
+      });
+      selectedRoomCircuitOverride = null;
+    } else {
+      const newTotal = (progressState ? progressState.completedTotal || 0 : 0) + 1;
+      progressState = await global.TitanStore.saveProgressState({
+        lastSessionIndex: activeWorkout.sessionIndex,
+        completedTotal: newTotal,
+        lastWorkoutDate: todayIso,
+        activeWildcard: null
+      });
+    }
 
-    wallet = await global.TitanStore.saveWallet({
-      points: (wallet ? wallet.points : 0) + pointsEarned
-    });
+    if (pointsEarned > 0) {
+      wallet = await global.TitanStore.saveWallet({
+        points: (wallet ? wallet.points : 0) + pointsEarned
+      });
+    }
 
     const fill = byId('player-session-progress');
     if (fill) fill.style.width = '100%';
@@ -1900,10 +2268,22 @@
     const vicPts = byId('victory-points-earned');
     const vicTags = byId('victory-muscles-tags');
 
-    if (vicTitle) vicTitle.textContent = '¡Lo lograste hoy!';
+    if (vicTitle) {
+      vicTitle.textContent = isRoomBreak ? '¡Pausa en la pieza lista!' : '¡Lo lograste hoy!';
+    }
     if (vicSub) {
-      vicSub.textContent =
-        'Tu cuerpo te lo agradece. Sumaste salud, fuerza y bienestar a tu propio ritmo.';
+      if (isRoomBreak) {
+        vicSub.textContent = roomLeveledUpTo
+          ? '¡Subiste al Nivel ' +
+            roomLeveledUpTo +
+            ' de calistenia en la pieza! Activaste el cuerpo sin desgastarte.'
+          : pointsEarned > 0
+          ? 'Rompiste el rato sentado, activaste tus músculos y ya puedes seguir con toda la energía.'
+          : '¡Gran constancia hoy! Ya habías sumado el tope diario de 45 pts en pausas, y esta suma para tu nivel.';
+      } else {
+        vicSub.textContent =
+          'Tu cuerpo te lo agradece. Sumaste salud, fuerza y bienestar a tu propio ritmo.';
+      }
     }
     if (vicDur) vicDur.textContent = elapsedMinutes + ' min';
     if (vicPts) vicPts.textContent = '+' + pointsEarned;
@@ -1922,12 +2302,16 @@
 
     if (global.TitanVoice) {
       global.TitanVoice.playPhaseChime('victory');
-      global.TitanVoice.speak(
-        '¡Felicitaciones! Terminaste tu entrenamiento de hoy y ganaste ' +
+      const voiceVictoryMsg = isRoomBreak
+        ? pointsEarned > 0
+          ? '¡Excelente pausa activa! Activaste todo el cuerpo y sumaste ' +
+            pointsEarned +
+            ' puntos.'
+          : '¡Excelente pausa activa! Tu cuerpo te agradece haberte movido.'
+        : '¡Felicitaciones! Terminaste tu entrenamiento de hoy y ganaste ' +
           pointsEarned +
-          ' puntos. Disfruta esta sensación de calma y energía.',
-        { interrupt: true }
-      );
+          ' puntos. Disfruta esta sensación de calma y energía.';
+      global.TitanVoice.speak(voiceVictoryMsg, { interrupt: true });
     }
   }
 
@@ -2207,6 +2591,37 @@
       });
     }
 
+    const startRoomBreakBtn = byId('btn-start-room-break');
+    if (startRoomBreakBtn) {
+      startRoomBreakBtn.addEventListener('click', function () {
+        startRoomBreakSession();
+      });
+    }
+
+    const roomCircuitsEl = byId('room-break-circuits');
+    if (roomCircuitsEl) {
+      roomCircuitsEl.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('.room-circuit-btn');
+        if (!btn) return;
+        const idx = Number(btn.getAttribute('data-circuit-index'));
+        if (!isNaN(idx)) {
+          selectedRoomCircuitOverride = idx;
+          renderRoomBreakCard();
+        }
+      });
+    }
+
+    const roomDurGroup = byId('room-break-duration-group');
+    if (roomDurGroup) {
+      roomDurGroup.addEventListener('click', async function (evt) {
+        const btn = evt.target.closest('.room-dur-btn');
+        if (!btn) return;
+        const dur = btn.getAttribute('data-room-dur') === 'larga' ? 'larga' : 'corta';
+        settings = await global.TitanStore.saveSettings({ roomBreakDuration: dur });
+        renderRoomBreakCard();
+      });
+    }
+
     // Cupones
     const wildcardsGrid = byId('wildcards-grid');
     if (wildcardsGrid) {
@@ -2246,6 +2661,19 @@
         const font = btn.getAttribute('data-font') || 'normal';
         settings = await global.TitanStore.saveSettings({ fontSize: font });
         applyGlobalSettingsToDOM();
+      });
+    }
+
+    const settingsRoomLvlGroup = byId('settings-room-level-group');
+    if (settingsRoomLvlGroup) {
+      settingsRoomLvlGroup.addEventListener('click', async function (evt) {
+        const btn = evt.target.closest('.settings-room-level-btn');
+        if (!btn) return;
+        const raw = btn.getAttribute('data-room-level') || 'auto';
+        const val = raw === '1' || raw === '2' || raw === '3' ? Number(raw) : 'auto';
+        settings = await global.TitanStore.saveSettings({ roomBreakLevel: val });
+        applyGlobalSettingsToDOM();
+        renderRoomBreakCard();
       });
     }
 

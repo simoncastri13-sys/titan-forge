@@ -1,4 +1,4 @@
-const CACHE_NAME = 'titan-forge-v3';
+const CACHE_NAME = 'titan-forge-v5';
 
 const APP_SHELL = [
   './',
@@ -8,7 +8,14 @@ const APP_SHELL = [
   './db-store.js',
   './database.js',
   './voice-engine.js',
-  './app.js'
+  './app.js',
+  './assets/exercises/flexiones-inclinadas.jpg',
+  './assets/exercises/flexiones-suelo.jpg',
+  './assets/exercises/sentadilla-aire.jpg',
+  './assets/exercises/zancadas-aire.jpg',
+  './assets/exercises/marcha-rodillas.jpg',
+  './assets/exercises/jumping-jacks.jpg',
+  './assets/exercises/escaladores-suelo.jpg'
 ];
 
 self.addEventListener('install', function (event) {

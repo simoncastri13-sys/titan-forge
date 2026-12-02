@@ -258,6 +258,30 @@
         <button id="btn-start-today" class="btn btn-primary btn-xl btn-block" type="button">▶ Empezar entrenamiento de hoy</button>
         <button id="btn-start-short-20m" class="btn btn-amber btn-lg btn-block" type="button">⚡ Tengo poco tiempo (20 min)</button>
       </div>
+
+      <article id="room-break-card" class="card room-break-card" aria-label="Pausa activa en la pieza">
+        <div class="room-break-top">
+          <span id="room-break-badge" class="badge badge-blue">🎮 Pausa en pieza • Nivel 1</span>
+          <span id="room-break-today-pill" class="badge badge-green" hidden>Hoy: 1 hecha</span>
+        </div>
+        <h2 id="room-break-title" class="room-break-title">Pausa en Pieza: Pecho, Brazos y Centro</h2>
+        <p id="room-break-hint" class="card-text card-text-muted">Solo tu cuerpo, cero máquinas. Ideal entre partidas sin quedar adolorido.</p>
+
+        <div id="room-break-circuits" class="chip-scroller room-circuit-chips" role="group" aria-label="Enfoque de la pausa">
+          <button class="chip room-circuit-btn active" type="button" data-circuit-index="0">Pecho y Abdomen</button>
+          <button class="chip room-circuit-btn" type="button" data-circuit-index="1">Piernas y Energía</button>
+          <button class="chip room-circuit-btn" type="button" data-circuit-index="2">Postura y Alivio</button>
+        </div>
+
+        <div id="room-break-duration-group" class="segmented" role="group" aria-label="Duración de la pausa">
+          <button class="room-dur-btn segmented-btn active" type="button" data-room-dur="corta">3 a 5 min</button>
+          <button class="room-dur-btn segmented-btn" type="button" data-room-dur="larga">7 a 8 min</button>
+        </div>
+
+        <p id="room-break-preview-line" class="room-break-preview-line">4 movimientos guiados por voz · +15 puntos</p>
+
+        <button id="btn-start-room-break" class="btn btn-blue btn-xl btn-block" type="button">🎮 Hacer pausa en la pieza</button>
+      </article>
     </section>
 
     <!-- ============ CUPONES ============ -->
@@ -321,6 +345,17 @@
         <div id="settings-font-group" class="segmented" role="group" aria-label="Tamaño de letra">
           <button class="settings-font-btn segmented-btn active" type="button" data-font="normal">Normal</button>
           <button class="settings-font-btn segmented-btn" type="button" data-font="large">Grande</button>
+        </div>
+      </section>
+
+      <section class="card settings-card">
+        <h2 class="card-heading">Nivel de pausas en la pieza</h2>
+        <p class="card-text card-text-muted">En automático sube solo a medida que acumulas pausas, sin dejarte adolorido.</p>
+        <div id="settings-room-level-group" class="segmented" role="group" aria-label="Nivel de pausas en la pieza">
+          <button class="settings-room-level-btn segmented-btn active" type="button" data-room-level="auto">Auto</button>
+          <button class="settings-room-level-btn segmented-btn" type="button" data-room-level="1">Nivel 1</button>
+          <button class="settings-room-level-btn segmented-btn" type="button" data-room-level="2">Nivel 2</button>
+          <button class="settings-room-level-btn segmented-btn" type="button" data-room-level="3">Nivel 3</button>
         </div>
       </section>
 

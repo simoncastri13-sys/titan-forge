@@ -3,6 +3,7 @@
 
   const CATEGORIES = [
     { id: 'todos', label: 'Todos' },
+    { id: 'calistenia', label: 'Calistenia en Pieza' },
     { id: 'movilidad', label: 'Movilidad' },
     { id: 'pierna', label: 'Piernas y Cadera' },
     { id: 'espalda', label: 'Espalda' },
@@ -967,6 +968,139 @@
       loadHint: 'Con tu propio peso o una pesa liviana al pecho',
       cues: 'Siéntate suavemente hasta rozar el asiento y ponte de pie empujando el suelo con toda la planta.',
       softAlternativeId: 'pie_puente_gluteo'
+    },
+    // 49. flexiones-inclinadas.jpg (Calistenia en pieza)
+    {
+      id: 'cal_flexion_inclinada',
+      name: 'Flexiones apoyado en cama o escritorio',
+      category: 'calistenia',
+      muscle: 'Pecho, brazos y centro firme',
+      equipment: 'Solo tu cuerpo (borde de cama o escritorio)',
+      mediaUrl: './assets/exercises/flexiones-inclinadas.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 3,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 25,
+      restSeconds: 15,
+      loadHint: 'Ritmo cómodo sin llegar al agotamiento',
+      cues: 'Apoya las manos firmes en el borde del escritorio o cama, cuerpo recto y baja controlado sin forzar hombros.',
+      softAlternativeId: 'mov_angeles_pared'
+    },
+    // 50. flexiones-suelo.jpg (Calistenia en pieza)
+    {
+      id: 'cal_flexion_suelo',
+      name: 'Flexiones clásicas en el suelo',
+      category: 'calistenia',
+      muscle: 'Pecho, hombros, tríceps y abdomen',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/flexiones-suelo.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 3,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 30,
+      restSeconds: 15,
+      loadHint: 'Deja 3 repeticiones de margen (puedes apoyar rodillas)',
+      cues: 'Manos bajo los hombros, abdomen firme como una tabla y codos ligeramente hacia atrás al bajar.',
+      softAlternativeId: 'cal_flexion_inclinada'
+    },
+    // 51. sentadilla-aire.jpg (Calistenia en pieza)
+    {
+      id: 'cal_sentadilla_aire',
+      name: 'Sentadillas libres con tu propio peso',
+      category: 'calistenia',
+      muscle: 'Piernas, glúteos y circulación activa',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/sentadilla-aire.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 3,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 30,
+      restSeconds: 15,
+      loadHint: 'Fluido y constante, sin rebotar',
+      cues: 'Pies al ancho de hombros, lleva la cadera atrás y abajo con el pecho erguido y brazos al frente.',
+      softAlternativeId: 'pie_sentadilla_silla'
+    },
+    // 52. zancadas-aire.jpg (Calistenia en pieza)
+    {
+      id: 'cal_zancadas_aire',
+      name: 'Zancadas alternas en el puesto',
+      category: 'calistenia',
+      muscle: 'Piernas, glúteos y equilibrio',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/zancadas-aire.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 3,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 30,
+      restSeconds: 15,
+      loadHint: 'Alterna una pierna y luego la otra sin prisa',
+      cues: 'Da un paso cómodo al frente, flexiona ambas rodillas manteniendo el tronco derecho y vuelve al centro.',
+      softAlternativeId: 'cal_sentadilla_aire'
+    },
+    // 53. marcha-rodillas.jpg (Calistenia en pieza)
+    {
+      id: 'cal_marcha_rodillas',
+      name: 'Marcha ágil subiendo rodillas',
+      category: 'calistenia',
+      muscle: 'Activación cardíaca sin impacto',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/marcha-rodillas.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 2,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 30,
+      restSeconds: 15,
+      loadHint: 'Paso vivo sin saltar, ideal en la pieza',
+      cues: 'Eleva una rodilla y luego la otra a buen ritmo acompañando con el braceo natural y respirando fluido.',
+      softAlternativeId: 'mov_gato_vaca'
+    },
+    // 54. jumping-jacks.jpg (Calistenia en pieza)
+    {
+      id: 'cal_jumping_jacks',
+      name: 'Saltos de tijera abriendo brazos',
+      category: 'calistenia',
+      muscle: 'Cardio rápido y energía total',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/jumping-jacks.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 2,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 30,
+      restSeconds: 15,
+      loadHint: 'Aterriza suave sobre la punta de los pies',
+      cues: 'Abre piernas y sube brazos al mismo tiempo con caída suave; si no quieres hacer ruido, hazlo dando pasos laterales.',
+      softAlternativeId: 'cal_marcha_rodillas'
+    },
+    // 55. escaladores-suelo.jpg (Calistenia en pieza)
+    {
+      id: 'cal_escaladores',
+      name: 'Escaladores controlados en el suelo',
+      category: 'calistenia',
+      muscle: 'Abdomen, hombros y gasto calórico',
+      equipment: 'Solo tu cuerpo',
+      mediaUrl: './assets/exercises/escaladores-suelo.jpg',
+      mediaType: 'image',
+      unilateral: false,
+      setupBuffer: 3,
+      isTimed: true,
+      defaultSets: 1,
+      defaultSeconds: 28,
+      restSeconds: 15,
+      loadHint: 'Ritmo controlado manteniendo la cadera estable',
+      cues: 'En posición de plancha alta con manos firmes, lleva una rodilla al pecho y alterna sin subir demasiado la cadera.',
+      softAlternativeId: 'abd_plancha_colchoneta'
     }
   ];
 
@@ -1290,12 +1424,153 @@
     };
   }
 
+  // ==========================================================
+  // PAUSAS ACTIVAS EN LA PIEZA (100% CALISTENIA SIN MÁQUINAS)
+  // ==========================================================
+  const ROOM_BREAK_LEVELS = {
+    1: {
+      level: 1,
+      shortName: 'Nivel 1',
+      label: 'Nivel 1 · Arranque sin dolor',
+      workSec: 25,
+      restSec: 15,
+      roundsShort: 2,
+      roundsLong: 3
+    },
+    2: {
+      level: 2,
+      shortName: 'Nivel 2',
+      label: 'Nivel 2 · Ritmo constante',
+      workSec: 28,
+      restSec: 14,
+      roundsShort: 2,
+      roundsLong: 3
+    },
+    3: {
+      level: 3,
+      shortName: 'Nivel 3',
+      label: 'Nivel 3 · Calistenia activa',
+      workSec: 32,
+      restSec: 10,
+      roundsShort: 2,
+      roundsLong: 3
+    }
+  };
+
+  const ROOM_BREAK_CIRCUITS = [
+    {
+      index: 0,
+      id: 'empuje_centro',
+      shortLabel: 'Pecho y Abdomen',
+      title: 'Pausa en Pieza: Pecho, Brazos y Centro',
+      muscles: ['Pecho', 'Brazos', 'Abdomen', 'Postura'],
+      levels: {
+        1: ['cal_flexion_inclinada', 'abd_plancha_colchoneta', 'cal_marcha_rodillas', 'est_pecho_hombro'],
+        2: ['cal_flexion_suelo', 'abd_plancha_colchoneta', 'cal_escaladores', 'est_pecho_hombro'],
+        3: ['cal_flexion_suelo', 'cal_escaladores', 'abd_plancha_colchoneta', 'cal_jumping_jacks']
+      }
+    },
+    {
+      index: 1,
+      id: 'piernas_cardio',
+      shortLabel: 'Piernas y Energía',
+      title: 'Pausa en Pieza: Piernas y Corazón Activo',
+      muscles: ['Piernas', 'Glúteos', 'Energía', 'Circulación'],
+      levels: {
+        1: ['cal_sentadilla_aire', 'cal_marcha_rodillas', 'cal_flexion_inclinada', 'est_cadera_adelante'],
+        2: ['cal_sentadilla_aire', 'cal_jumping_jacks', 'cal_zancadas_aire', 'est_cadera_adelante'],
+        3: ['cal_sentadilla_aire', 'cal_zancadas_aire', 'cal_jumping_jacks', 'cal_escaladores']
+      }
+    },
+    {
+      index: 2,
+      id: 'postura_gamer',
+      shortLabel: 'Postura y Alivio',
+      title: 'Pausa en Pieza: Desentumecer Cuello y Cuerpo',
+      muscles: ['Cuello y Espalda', 'Hombros', 'Piernas suaves', 'Energía'],
+      levels: {
+        1: ['mov_cuello_alineado', 'mov_angeles_pared', 'cal_sentadilla_aire', 'cal_marcha_rodillas'],
+        2: ['mov_cuello_alineado', 'mov_angeles_pared', 'cal_flexion_inclinada', 'cal_sentadilla_aire'],
+        3: ['mov_angeles_pared', 'cal_flexion_inclinada', 'cal_sentadilla_aire', 'cal_jumping_jacks']
+      }
+    }
+  ];
+
+  function resolveRoomBreakLevel(roomBreaksTotal, manualSetting) {
+    const manualNum = Number(manualSetting);
+    if (manualNum === 1 || manualNum === 2 || manualNum === 3) {
+      return manualNum;
+    }
+    const total = Number(roomBreaksTotal) || 0;
+    if (total >= 25) return 3;
+    if (total >= 10) return 2;
+    return 1;
+  }
+
+  function buildRoomBreakPlan(options) {
+    const opts = options || {};
+    const roomBreaksTotal = Number(opts.roomBreaksTotal) || 0;
+    const levelNum = resolveRoomBreakLevel(roomBreaksTotal, opts.roomBreakLevel);
+    const levelCfg = ROOM_BREAK_LEVELS[levelNum] || ROOM_BREAK_LEVELS[1];
+    const durationMode = opts.durationMode === 'larga' ? 'larga' : 'corta';
+    const rounds = durationMode === 'larga' ? levelCfg.roundsLong : levelCfg.roundsShort;
+
+    let circuitIndex;
+    if (typeof opts.circuitIndex === 'number' && opts.circuitIndex >= 0 && opts.circuitIndex < ROOM_BREAK_CIRCUITS.length) {
+      circuitIndex = opts.circuitIndex;
+    } else if (opts.trainedMainToday) {
+      // Si hoy ya entrenó la sesión principal, sugerimos por defecto Postura y Alivio
+      circuitIndex = 2;
+    } else {
+      const lastIdx = typeof opts.lastRoomBreakIndex === 'number' ? opts.lastRoomBreakIndex : -1;
+      circuitIndex = (lastIdx + 1 + ROOM_BREAK_CIRCUITS.length) % ROOM_BREAK_CIRCUITS.length;
+    }
+
+    const circuit = ROOM_BREAK_CIRCUITS[circuitIndex] || ROOM_BREAK_CIRCUITS[0];
+    const baseExIds = (circuit.levels[levelNum] || circuit.levels[1]).slice();
+
+    const blocks = [];
+    for (let r = 0; r < rounds; r += 1) {
+      blocks.push({
+        label: 'Vuelta ' + (r + 1) + ' de ' + rounds + ' · Solo tu cuerpo',
+        exerciseIds: baseExIds.slice()
+      });
+    }
+
+    const totalMovements = baseExIds.length * rounds;
+    const totalSec = totalMovements * levelCfg.workSec + Math.max(0, totalMovements - 1) * levelCfg.restSec;
+    const estMinutes = Math.max(3, Math.round(totalSec / 60));
+
+    return {
+      mode: 'pieza',
+      circuitIndex: circuitIndex,
+      circuitId: circuit.id,
+      circuitShortLabel: circuit.shortLabel,
+      level: levelNum,
+      levelLabel: levelCfg.label,
+      workSec: levelCfg.workSec,
+      restSec: levelCfg.restSec,
+      rounds: rounds,
+      durationMode: durationMode,
+      estimatedMinutes: estMinutes,
+      badge: '🎮 Pausa en pieza • ' + levelCfg.shortName,
+      title: circuit.title,
+      durationLabel: estMinutes + ' min • 100% sin máquinas',
+      muscles: circuit.muscles.slice(),
+      blocks: blocks
+    };
+  }
+
   global.TitanData = {
     CATEGORIES: CATEGORIES,
     EXERCISES: EXERCISES,
     EXERCISES_BY_ID: EXERCISES_BY_ID,
     WORKOUT_QUEUE: WORKOUT_QUEUE,
     MICRO_COMEBACK_SESSION: MICRO_COMEBACK_SESSION,
+    ROOM_BREAK_LEVELS: ROOM_BREAK_LEVELS,
+    ROOM_BREAK_CIRCUITS: ROOM_BREAK_CIRCUITS,
+    resolveRoomBreakLevel: resolveRoomBreakLevel,
+    buildRoomBreakPlan: buildRoomBreakPlan,
     ALAYA_DEFAULT_PLAN: ALAYA_DEFAULT_PLAN,
     ALAYA_GROUPS: ALAYA_GROUPS,
     ALAYA_EQUIVALENCIAS: ALAYA_EQUIVALENCIAS,

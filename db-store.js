@@ -227,6 +227,8 @@
       pace: 'medio',
       voiceGuide: true,
       soundFx: true,
+      roomBreakLevel: 'auto',
+      roomBreakDuration: 'corta',
       onboardingCompleted: false
     };
   }
@@ -250,6 +252,10 @@
       completedTotal: 0,
       lastWorkoutDate: null,
       activeWildcard: null,
+      lastRoomBreakIndex: -1,
+      roomBreaksTotal: 0,
+      roomBreaksTodayDate: null,
+      roomBreaksTodayCount: 0,
       exerciseProgress: {}
     };
   }
